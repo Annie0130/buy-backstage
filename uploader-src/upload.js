@@ -1917,7 +1917,8 @@ const BLACK_MEAN = 60; // 平均亮度低於這個（0～255）…（手機／LI
 const BLACK_P90 = 95;  // …而且 90% 的像素都比這個暗（容許邊角漏一點光、雜訊），就當作黑畫面
 // 每件商品大約拍幾張（只用來檢查有沒有漏拍；分組一律看黑畫面）
 const PHOTO_COUNT = { camera: [6, 99], lens: [4, 99] }; // [最少, 最多]：多拍沒關係，只有太少才提醒
-const expectedPhotos = (r) => (r && gearType(r) === 'lens' ? PHOTO_COUNT.lens : PHOTO_COUNT.camera);
+// 全新未拆的只拍外盒也可以：至少 1 張就好，不跳張數警告
+const expectedPhotos = (r) => (r && /全新/.test(r['新舊程度'] || '') ? [1, 99] : r && gearType(r) === 'lens' ? PHOTO_COUNT.lens : PHOTO_COUNT.camera);
 const countText = ([a, b]) => (b >= 99 ? `至少 ${a} 張` : a === b ? `${a} 張` : `${a}～${b} 張`);
 const PHOTO_MAX_SIDE = 2000; // 上傳前縮小到最長邊 2000px（飛鼠建議 1600x1600，太大傳很慢）
 const safeName = (sn) => String(sn).replace(/[\\/:*?"<>|]/g, '_');
@@ -2152,7 +2153,7 @@ async function photosMain() {
   // 預覽頁
   const warns = [];
   if (groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
-  if (oddGroups.length) warns.push(`⚠️ 第 ${oddGroups.map((i) => i + 1).join('、')} 組張數不對（相機應該 ${countText(PHOTO_COUNT.camera)}、鏡頭 ${countText(PHOTO_COUNT.lens)}），可能漏拍、多拍，或順序跟清單不一樣，請檢查。`);
+  if (oddGroups.length) warns.push(`⚠️ 第 ${oddGroups.map((i) => i + 1).join('、')} 組張數不對（相機應該 ${countText(PHOTO_COUNT.camera)}、鏡頭 ${countText(PHOTO_COUNT.lens)}，全新品 1 張也可以），可能漏拍、多拍，或順序跟清單不一樣，請檢查。確定沒問題還是可以按「分組正確」照樣上架。`);
   const warn = warns.join('<br>');
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // 預覽頁（可以手動調整：每張照片選「放到第幾組／不要」、設為主圖；在控制台按「分組正確」會照調整後的結果）
