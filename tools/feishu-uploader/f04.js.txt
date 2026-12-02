@@ -37,6 +37,7 @@ const COMMANDS = {
   bsmi: { label: '🧾 批次補 BSMI', args: ['upload.js', 'bsmifix'] },
   descfix: { label: '🩹 修正品相描述', args: ['upload.js', 'descfix'], serials: true },
   delist: { label: '🗑️ 賣掉的飛鼠下架', args: ['upload.js', 'delist'], serials: true },
+  autodelist: { label: '🔔 自動下架（POS 已售出）', args: ['upload.js', 'delist', '--auto'] },
   catfix: { label: '🗂️ 批次改蝦皮分類', args: ['upload.js', 'catfix'] },
   republish: { label: '🔁 重新發佈到蝦皮', args: ['upload.js', 'republish'], serials: true },
   redo: { label: '🛠️ 輸入序號重新上架', args: ['upload.js', 'redo'], serials: true },
@@ -218,6 +219,14 @@ server.on('error', (e) => {
     setTimeout(() => process.exit(0), 1500);
   } else { console.error(e); process.exit(1); }
 });
+// 賣掉自動下架：網站每 30 分鐘查銀豹、把賣掉的標「待下架」；控制台開著時，營業時間（14:00～22:30）每 30 分鐘去飛鼠下架
+// 沒有別的工作在跑才做；沒有待下架的話不會開瀏覽器
+const AUTO_DELIST_MIN = 30;
+setInterval(() => {
+  const h = new Date().getHours() + new Date().getMinutes() / 60;
+  if (h < 14 || h > 22.5 || job) return;
+  runJob('autodelist');
+}, AUTO_DELIST_MIN * 60 * 1000);
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`上架控制台已開啟：http://localhost:${PORT}`);
   console.log('（這個黑色視窗不要關，關掉控制台就停了）');

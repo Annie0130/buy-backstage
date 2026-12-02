@@ -1,6 +1,6 @@
 {
- "version": "20261202-0922",
- "note": "新增：賣掉的商品輸入序號就能在飛鼠下架（控制台紅框）",
+ "version": "20261202-1018",
+ "note": "賣掉自動下架：POS 結帳後，控制台開著就會自動到飛鼠下架",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -25,7 +25,7 @@
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "ae37933a9b4e7488dc231a97ef54e3ef4ab51b255463bc03403235ff6beff59c"
+   "sha256": "945bf18bacdd253aea210e5a0a944d121060653a7eae154571c39e66a21cb987"
   },
   {
    "path": "shopee-minqty.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "f946d56b9cd5f938b38862c85332a6a54111b6bb61f19277c587cbf4efe1747b"
+   "sha256": "732882ef2ee244e406503cbdb9c5fc91cdc36d6c5df1ebb9fd16d57a423f7727"
   },
   {
    "path": "使用說明.txt",

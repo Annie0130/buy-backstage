@@ -1768,7 +1768,7 @@ async function main(srcOverride) {
       if (!listOnly) log(r, '略過', '缺 ' + missing.join('、'));
     } else if (!redo && done.has(keyOf(r))) {
       console.log(`⏭️  ${where(r)}「${r['商品名稱']}」之前已上架，略過（要重做請加 --redo）`);
-    } else if (/已下架/.test(r._fsStatus || '')) {
+    } else if (/已下架|待下架/.test(r._fsStatus || '')) {
       console.log(`⏭️  ${where(r)}「${r['商品名稱']}」已經賣掉、飛鼠下架了，不會再上架`);
     } else if (!redo && /已上架/.test(r._fsStatus || '')) {
       console.log(`⏭️  ${where(r)}「${r['商品名稱']}」收購後台顯示飛鼠已上架，略過`);
@@ -3480,20 +3480,52 @@ async function delistOne(page, serial) {
   } catch (e) {}
   throw new Error('找不到飛鼠的下架方法（已存「診斷檔\\飛鼠下架_' + serial + '.png／.txt」，請傳給 Claude），這件請先手動下架');
 }
+// 收購紀錄、POS 庫存兩張表裡同一個序號都改飛鼠狀態（序號開頭的 0 不管）
+async function setStatusBoth(serial, text) {
+  const token = atToken(); if (!token || AT_WRITE_OFF) return;
+  const { baseId, tableId, posBaseId, posTableId } = CONFIG.airtable;
+  const today = new Date().toLocaleDateString('zh-TW');
+  const k = String(serial).trim().toUpperCase().replace(/^0+/, '').replace(/'/g, '');
+  for (const [b, t, f] of [[baseId, tableId, '序號'], [posBaseId, posTableId, '條碼']]) {
+    if (!b || !t) continue;
+    try {
+      const qs = new URLSearchParams({ filterByFormula: `REGEX_REPLACE(UPPER(TRIM({${f}}&'')),'^0+','')='${k}'`, maxRecords: '5' });
+      qs.append('fields[]', f);
+      const res = await fetchRetry(`https://api.airtable.com/v0/${b}/${t}?${qs}`, { headers: { Authorization: `Bearer ${token}` } }, 3);
+      const recs = res.ok ? (await res.json()).records : [];
+      if (recs.length) await fetchRetry(`https://api.airtable.com/v0/${b}/${t}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records: recs.map((r) => ({ id: r.id, fields: { 飛鼠狀態: `${text} ${today}`, 上架飛鼠: false } })), typecast: true }) }, 3);
+    } catch (e) {}
+  }
+}
 async function delistMain(serials) {
+  const auto = process.argv.includes('--auto');
   serials = (serials || process.argv.slice(3).filter((a) => !a.startsWith('--'))).map((x) => String(x).trim()).filter(Boolean);
+  if (!serials.length && auto) {
+    // 自動模式：網站每 30 分鐘查銀豹，賣掉的會標「待下架」
+    const rows = await readAirtable('FIND("待下架",{飛鼠狀態})').catch((e) => { console.log('讀不到待下架清單：' + e.message); return []; });
+    const seen = new Set();
+    serials = rows.map((r) => String(r['條碼'] || '').trim()).filter((sn) => { const k = sn.replace(/^0+/, ''); if (!sn || seen.has(k)) return false; seen.add(k); return true; });
+    if (!serials.length) { console.log(`（${new Date().toLocaleTimeString('zh-TW')} 自動檢查：沒有待下架的商品）`); return; }
+    console.log(`🔔 POS 已售出、待下架 ${serials.length} 件：${serials.join('、')}`);
+  }
   if (!serials.length) { console.log('請輸入要下架的序號（好幾個用空白隔開）。'); return; }
   const rows = await rowsBySerials(serials).catch(() => serials.map((sn) => ({ 條碼: sn, 商品名稱: '' })));
   const sf = await storefrontMany(serials);
   const live = serials.filter((sn) => sf.get(sn));
-  serials.filter((sn) => !sf.get(sn)).forEach((sn) => console.log(`⏭️ 序號 ${sn}：官網已經看不到了，不用下架`));
+  for (const sn of serials.filter((x) => !sf.get(x))) {
+    console.log(`⏭️ 序號 ${sn}：官網已經看不到了，不用下架`);
+    if (auto) await setStatusBoth(sn, '飛鼠已下架');   // 待下架的清掉，下次不會再處理
+  }
   if (!live.length) { console.log('沒有要下架的商品。'); return; }
   const nameOf = (sn) => { const r = rows.find((x) => x['條碼'] === sn) || {}; return r._missing ? '' : (r['商品名稱'] || ''); };
   console.log(`\n要在飛鼠下架（隱藏）的商品 ${live.length} 件：`);
   live.forEach((sn, i) => console.log(`  ${i + 1}. ${nameOf(sn) || '（收購紀錄找不到名稱）'}　序號 ${sn}`));
-  let go = await ask('\n👉 確認這些都已經賣掉了，請按「✅ 正確（y）」開始下架；不要就按「結束（q）」：');
-  while (!/^[yqns]$/i.test(String(go).trim())) go = await ask('👉 還沒開始喔！要下架請按「✅ 正確（y）」，不要請按「結束（q）」：');
-  if (String(go).trim().toLowerCase() !== 'y') { console.log('已取消，什麼都沒改。'); return; }
+  if (!auto) {   // 手動輸入序號才問；自動模式是 POS 已經結帳的，直接下架
+    let go = await ask('\n👉 確認這些都已經賣掉了，請按「✅ 正確（y）」開始下架；不要就按「結束（q）」：');
+    while (!/^[yqns]$/i.test(String(go).trim())) go = await ask('👉 還沒開始喔！要下架請按「✅ 正確（y）」，不要請按「結束（q）」：');
+    if (String(go).trim().toLowerCase() !== 'y') { console.log('已取消，什麼都沒改。'); return; }
+  }
   const ctx = await launchBrowser({ headless: false, channel: CONFIG.browserChannel, viewport: null, args: ['--start-maximized'] });
   const page = ctx.pages()[0] || (await ctx.newPage());
   page.on('dialog', (d) => d.accept().catch(() => {}));
@@ -3507,7 +3539,7 @@ async function delistMain(serials) {
     try {
       const how = await delistOne(page, sn);
       console.log(`   ✅ 已下架（${how}），官網確認看不到了`);
-      setFeishuStatus(sn, '飛鼠已下架', (rows.find((r) => r['條碼'] === sn) || {})._id);
+      await setStatusBoth(sn, '飛鼠已下架');
       ok.push(sn);
     } catch (e) {
       console.log('   ❌ ' + e.message.split('\n')[0]); bad.push(sn);
