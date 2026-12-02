@@ -283,6 +283,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
+      <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
     </div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
     <div style="overflow-x:auto"><table id="price-list" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
@@ -978,7 +979,19 @@ function pricingRows() {
     return true;
   }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
 }
+let pospalChecked = false;
+async function checkPospalStatus() {
+  if (pospalChecked) return; pospalChecked = true;
+  const el = document.getElementById('pospal-status'); if (!el) return;
+  try {
+    const res = await adminFetch('', {}, POSPAL_API);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || res.status);
+    el.innerHTML = d.ready ? `<span style="color:#2b8a3e">銀豹金鑰：已設定 ✓</span>${Object.keys(d.attrs || {}).length ? '' : '<span style="color:#b45309">（自定義欄位還沒對應）</span>'}` : '<span style="color:#c0392b">銀豹金鑰：還沒設定（Netlify 加 POSPAL_APPID／POSPAL_APPKEY 後重新部署）</span>';
+  } catch (e) { el.textContent = '銀豹狀態讀不到：' + e.message; pospalChecked = false; }
+}
 function renderPricing() {
+  checkPospalStatus();
   const el = document.getElementById('price-list');
   if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
   const rows = pricingRows();
