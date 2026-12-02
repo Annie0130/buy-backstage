@@ -941,7 +941,7 @@ function setFeishuStatus(serial, text, id) {
       }
       if (!rid) return;
     }
-    const res = await fetchRetry(`https://api.airtable.com/v0/${useBase}/${useTable}/${rid}`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: { 飛鼠狀態: `${text} ${today}`, ...(text.includes('蝦皮已補') ? { 上架飛鼠: false } : {}) } }) }, 3); // 全部完成 → 自動取消上架標記，清單才不會越來越長
+    const res = await fetchRetry(`https://api.airtable.com/v0/${useBase}/${useTable}/${rid}`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: { 飛鼠狀態: `${text} ${today}`, ...(text.includes('蝦皮已補') || text.includes('已下架') ? { 上架飛鼠: false } : {}) } }) }, 3); // 全部完成 → 自動取消上架標記，清單才不會越來越長
     if (res.status === 401 || res.status === 403) {
       if (!AT_WRITE_OFF) console.log('   ℹ️ Airtable 金鑰沒有「寫入」權限，或沒有同時開「林相攝影收購紀錄」和「林相攝影POS庫存」，收購後台的狀態不會更新（上架不受影響；要開請看使用說明「收購後台顯示上架狀態」）');
       AT_WRITE_OFF = true;
@@ -1768,6 +1768,8 @@ async function main(srcOverride) {
       if (!listOnly) log(r, '略過', '缺 ' + missing.join('、'));
     } else if (!redo && done.has(keyOf(r))) {
       console.log(`⏭️  ${where(r)}「${r['商品名稱']}」之前已上架，略過（要重做請加 --redo）`);
+    } else if (/已下架/.test(r._fsStatus || '')) {
+      console.log(`⏭️  ${where(r)}「${r['商品名稱']}」已經賣掉、飛鼠下架了，不會再上架`);
     } else if (!redo && /已上架/.test(r._fsStatus || '')) {
       console.log(`⏭️  ${where(r)}「${r['商品名稱']}」收購後台顯示飛鼠已上架，略過`);
     } else if (!redo && /草稿/.test(r._fsStatus || '')) {
@@ -3404,6 +3406,119 @@ async function descFixMain(serials) {
   if (bad.length) { console.log(`\n請手動補（${bad.length} 件），把【品相描述】那行換成：`); bad.forEach((x) => console.log(`  ${x.sn}　${x.line}`)); }
 }
 
+// =================== 賣掉的商品在飛鼠下架（node upload.js delist 序號…）===================
+// 下架＝隱藏（資料、照片留在飛鼠）。做完一定到官網確認真的看不到，才算成功；
+// 飛鼠畫面上找不到下架方法時，拍照存診斷檔，列在最後請老闆手動下架。
+async function feishuProductList(page, serial) {
+  const origin = (() => { try { return new URL(page.url()).origin; } catch (e) { return ''; } })();
+  if (/^https?:/.test(origin)) await page.goto(origin + '/admin/product', { waitUntil: 'domcontentloaded' }).catch(() => {});
+  await page.locator('table, input[placeholder*="搜尋"]').first().waitFor({ timeout: 12000 }).catch(() => {});
+  const box = page.getByPlaceholder(/搜尋/).first();
+  if (await box.isVisible().catch(() => false)) { await box.fill(String(serial)); await box.press('Enter'); await page.waitForTimeout(2500); }
+  const rows = page.locator('xpath=//tr[.//*[normalize-space(text())=' + JSON.stringify(String(serial)) + ']]');
+  const n = await rows.count();
+  if (!n) throw new Error(`飛鼠商品列表搜尋不到 SPU ${serial}`);
+  if (n > 1) throw new Error(`飛鼠商品列表有 ${n} 筆都是 SPU ${serial}，請手動處理`);
+  return rows.first();
+}
+// 等官網看不到這個序號（最多 30 秒）
+async function goneFromStorefront(serial) {
+  for (let t = 0; t < 6; t++) {
+    await new Promise((r) => setTimeout(r, 5000));
+    if ((await isOnStorefront(serial, { fresh: true })) === false) return true;
+  }
+  return false;
+}
+async function clickConfirmDialog(page) {
+  const btn = page.locator('xpath=//*[self::button or @role="button"][normalize-space(.)="確定" or normalize-space(.)="確認" or normalize-space(.)="下架" or normalize-space(.)="OK"]');
+  for (let k = 0, n = await btn.count(); k < n; k++) {
+    const b = btn.nth(k);
+    if (await b.isVisible().catch(() => false)) { await b.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(800); }
+  }
+}
+async function delistOne(page, serial) {
+  // 方法 1：商品列表那一列有「下架」按鈕（或在「更多／操作」選單裡）
+  let row = await feishuProductList(page, serial);
+  const word = row.locator('xpath=.//*[self::button or self::a or @role="button" or self::span][normalize-space(.)="下架" or normalize-space(.)="隱藏" or normalize-space(.)="取消上架"]').first();
+  if (!(await word.isVisible().catch(() => false))) {
+    const more = row.locator('xpath=.//*[self::button or self::a or @role="button" or self::span][contains(normalize-space(.),"更多") or contains(normalize-space(.),"操作") or normalize-space(.)="⋯" or normalize-space(.)="..."]').first();
+    if (await more.isVisible().catch(() => false)) { await more.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(600); }
+  }
+  const menuWord = page.locator('xpath=//*[self::li or self::a or self::button or @role="menuitem" or self::span][normalize-space(.)="下架" or normalize-space(.)="隱藏" or normalize-space(.)="取消上架"]');
+  for (let k = 0, n = await menuWord.count(); k < n; k++) {
+    const w = menuWord.nth(k);
+    if (!(await w.isVisible().catch(() => false))) continue;
+    await w.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(800); await clickConfirmDialog(page);
+    if (await goneFromStorefront(serial)) return '商品列表的「下架」';
+    break;
+  }
+  // 方法 2：那一列只有一個開關（上架開關）→ 關掉
+  row = await feishuProductList(page, serial);
+  const sw = row.locator('[role=switch], .el-switch, .ant-switch, .switch, input[type=checkbox][class*=switch]');
+  if ((await sw.count()) === 1) {
+    await sw.first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(800); await clickConfirmDialog(page);
+    if (await goneFromStorefront(serial)) return '商品列表的上架開關';
+  }
+  // 方法 3：打開商品編輯頁，選「下架／隱藏／不顯示」再按更新
+  const p = await openDraftEditor(page, serial, { useSearch: true }).catch(() => null);
+  if (p) try {
+    const opt = p.locator('xpath=//label[.//*[normalize-space(text())="下架" or normalize-space(text())="隱藏" or normalize-space(text())="不顯示" or normalize-space(text())="不上架"] or normalize-space(.)="下架" or normalize-space(.)="隱藏" or normalize-space(.)="不顯示" or normalize-space(.)="不上架"]').first();
+    if (await opt.isVisible().catch(() => false)) {
+      await opt.click({ timeout: 3000 }).catch(() => {});
+      await p.waitForTimeout(500);
+      const w = await clickPublish(p);
+      if (w && (await goneFromStorefront(serial))) return `編輯頁選下架再按「${w}」`;
+    }
+  } finally { if (p !== page) await p.close().catch(() => {}); }
+  // 都不行：存診斷檔（先回到商品列表）
+  try {
+    row = await feishuProductList(page, serial);
+    fs.writeFileSync(path.join(diagDir(), `飛鼠下架_${serial}.txt`), await row.evaluate((e) => e.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>')), 'utf8');
+    await page.screenshot({ path: path.join(diagDir(), `飛鼠下架_${serial}.png`), fullPage: false });
+  } catch (e) {}
+  throw new Error('找不到飛鼠的下架方法（已存「診斷檔\\飛鼠下架_' + serial + '.png／.txt」，請傳給 Claude），這件請先手動下架');
+}
+async function delistMain(serials) {
+  serials = (serials || process.argv.slice(3).filter((a) => !a.startsWith('--'))).map((x) => String(x).trim()).filter(Boolean);
+  if (!serials.length) { console.log('請輸入要下架的序號（好幾個用空白隔開）。'); return; }
+  const rows = await rowsBySerials(serials).catch(() => serials.map((sn) => ({ 條碼: sn, 商品名稱: '' })));
+  const sf = await storefrontMany(serials);
+  const live = serials.filter((sn) => sf.get(sn));
+  serials.filter((sn) => !sf.get(sn)).forEach((sn) => console.log(`⏭️ 序號 ${sn}：官網已經看不到了，不用下架`));
+  if (!live.length) { console.log('沒有要下架的商品。'); return; }
+  const nameOf = (sn) => { const r = rows.find((x) => x['條碼'] === sn) || {}; return r._missing ? '' : (r['商品名稱'] || ''); };
+  console.log(`\n要在飛鼠下架（隱藏）的商品 ${live.length} 件：`);
+  live.forEach((sn, i) => console.log(`  ${i + 1}. ${nameOf(sn) || '（收購紀錄找不到名稱）'}　序號 ${sn}`));
+  let go = await ask('\n👉 確認這些都已經賣掉了，請按「✅ 正確（y）」開始下架；不要就按「結束（q）」：');
+  while (!/^[yqns]$/i.test(String(go).trim())) go = await ask('👉 還沒開始喔！要下架請按「✅ 正確（y）」，不要請按「結束（q）」：');
+  if (String(go).trim().toLowerCase() !== 'y') { console.log('已取消，什麼都沒改。'); return; }
+  const ctx = await launchBrowser({ headless: false, channel: CONFIG.browserChannel, viewport: null, args: ['--start-maximized'] });
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  page.on('dialog', (d) => d.accept().catch(() => {}));
+  const url = fs.existsSync(NEW_URL_FILE) ? fs.readFileSync(NEW_URL_FILE, 'utf8').trim() : CONFIG.startUrl;
+  let loggedIn = false;
+  if (url) { await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {}); loggedIn = await page.getByText('商品管理', { exact: true }).first().waitFor({ timeout: 15000 }).then(() => true, () => false); }
+  if (!loggedIn) await ask('👉 請在瀏覽器登入飛鼠後台，看到左側選單後，回這裡按 Enter 開始...');
+  const ok = [], bad = [];
+  for (const [i, sn] of live.entries()) {
+    console.log(`\n[${i + 1}/${live.length}] ${nameOf(sn)}　序號 ${sn}`);
+    try {
+      const how = await delistOne(page, sn);
+      console.log(`   ✅ 已下架（${how}），官網確認看不到了`);
+      setFeishuStatus(sn, '飛鼠已下架', (rows.find((r) => r['條碼'] === sn) || {})._id);
+      ok.push(sn);
+    } catch (e) {
+      console.log('   ❌ ' + e.message.split('\n')[0]); bad.push(sn);
+    }
+  }
+  await ctx.close();
+  await flushAirtable();
+  console.log(`\n下架完成：成功 ${ok.length} 件、失敗 ${bad.length} 件`);
+  if (bad.length) { console.log('請手動到飛鼠下架：'); bad.forEach((sn) => console.log(`  ・${nameOf(sn)}　序號 ${sn}`)); }
+}
+
 // =================== 批次改蝦皮分類（node upload.js catfix [序號…]）===================
 // 在飛鼠打開商品 → 同步資訊的蝦皮那列分類改成「數位相機（傻瓜相機）」→ 發佈，讓飛鼠推到蝦皮
 const SHOPEE_COMPACT_CAT = '相機&空拍機 > 相機 > 全自動數位相機';
@@ -3632,7 +3747,7 @@ function takeLock() {
         process.exit(1);
       }
     }
-    const write = () => fs.writeFileSync(LOCK_FILE, JSON.stringify({ host: HOST, machine: MACHINE, pid: process.pid, what: ({ all: '一鍵上架', photos: process.argv.includes('--order') ? '拍照順序' : '照片分組', addphotos: '補照片', shopee: '蝦皮補資料', airtable: '飛鼠上架', drafts: '草稿補照片', markshopee: '記錄蝦皮完成', descfix: '修正品相描述' })[process.argv[2]] || process.argv.slice(2).join(' '), time: Date.now() }));
+    const write = () => fs.writeFileSync(LOCK_FILE, JSON.stringify({ host: HOST, machine: MACHINE, pid: process.pid, what: ({ all: '一鍵上架', photos: process.argv.includes('--order') ? '拍照順序' : '照片分組', addphotos: '補照片', shopee: '蝦皮補資料', airtable: '飛鼠上架', drafts: '草稿補照片', markshopee: '記錄蝦皮完成', descfix: '修正品相描述', delist: '飛鼠下架' })[process.argv[2]] || process.argv.slice(2).join(' '), time: Date.now() }));
     write();
     setInterval(() => { try { write(); } catch (e) {} }, 60 * 1000).unref();
     const release = () => { try { const l = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8')); if (l.host === HOST && l.pid === process.pid) fs.unlinkSync(LOCK_FILE); } catch (e) {} };
@@ -3655,7 +3770,7 @@ async function checkUpdate() {
   } catch (e) {}
 }
 if (require.main === module && !READ_ONLY_CMDS.includes(process.argv[2]) && !process.argv.includes('--list')) takeLock();
-if (require.main === module) (process.argv[2] === 'status' ? Promise.resolve() : checkUpdate()).then(() => (process.argv[2] === 'status' ? statusMain() : process.argv[2] === 'markshopee' ? markShopeeMain() : process.argv[2] === 'republish' ? republishMain() : process.argv[2] === 'bsmifix' ? bsmiFixMain() : process.argv[2] === 'descfix' ? descFixMain() : process.argv[2] === 'catfix' ? catFixMain() : process.argv[2] === 'shopee' ? shopeeMain() : process.argv[2] === 'todo' ? todoMain()
+if (require.main === module) (process.argv[2] === 'status' ? Promise.resolve() : checkUpdate()).then(() => (process.argv[2] === 'status' ? statusMain() : process.argv[2] === 'markshopee' ? markShopeeMain() : process.argv[2] === 'republish' ? republishMain() : process.argv[2] === 'bsmifix' ? bsmiFixMain() : process.argv[2] === 'delist' ? delistMain() : process.argv[2] === 'descfix' ? descFixMain() : process.argv[2] === 'catfix' ? catFixMain() : process.argv[2] === 'shopee' ? shopeeMain() : process.argv[2] === 'todo' ? todoMain()
   : process.argv[2] === 'photos' ? (process.argv.includes('--order') ? photosOrderMain() : photosMain())
   : process.argv[2] === 'all' ? allMain() : process.argv[2] === 'redo' ? redoMain() : process.argv[2] === 'drafts' ? draftsMain()
   : process.argv[2] === 'addphotos' ? addPhotosMain() : main())).then(() => flushAirtable()).then(() => closeAsk()).catch(async (e) => { await flushAirtable(); closeAsk(); console.error('❌ ' + (e.message || e)); process.exit(1); });

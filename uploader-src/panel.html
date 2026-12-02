@@ -109,6 +109,15 @@ button.big2{padding:16px 22px;font-size:18px;border-radius:12px;flex:1}
       <div class="why">給「上次上架失敗，但狀態已經變成已上架／草稿，所以一鍵上架不會再處理」的商品用。照片可以直接放進「照片放這裡」（好幾件就照輸入序號的順序拍，每件之間拍 1 張全黑），按重新上架會先分照片、確認預覽後再上架；已經分好照片的也可以。不用勾「上架飛鼠」。官網上已經查得到的會先問你要不要繼續（避免重複上架），請在下方黑色紀錄區的輸入框回答。</div>
     </section>
 
+    <section class="card" style="border:2px solid #c0392b">
+      <h2>🗑️ 賣掉了，飛鼠下架 <small>輸入序號就好</small></h2>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="text" id="delistSerials" placeholder="賣掉的序號（好幾個用空白隔開）" style="flex:1;min-width:220px" onkeydown="if(event.key==='Enter')delistRun()">
+        <button onclick="delistRun()">🗑️ 下架</button>
+      </div>
+      <div class="why">在飛鼠把商品<b>下架（隱藏）</b>，資料和照片都留著。會先列出要下架的商品，請按下方的「✅ 正確（y）」才會開始；每件做完會到官網確認真的看不到了才算成功。官網已經看不到的會自動略過。下架過的，一鍵上架不會再把它上架。</div>
+    </section>
+
     <section class="card" style="border:2px solid #f0b429">
       <h2>🩹 修正已上架商品的品相描述 <small>照收購紀錄的瑕疵照實寫</small></h2>
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -200,6 +209,12 @@ button.big2{padding:16px 22px;font-size:18px;border-radius:12px;flex:1}
 </div>
 
 <script>
+function delistRun(){
+  const list = document.getElementById('delistSerials').value.trim().split(/[\s,，、]+/).filter(Boolean);
+  if (!list.length) { alert('請先輸入賣掉的序號'); return; }
+  if (!confirm('要在飛鼠下架這些序號嗎？\n' + list.join('、'))) return;
+  run('delist', list);
+}
 function descRun(){
   const list = document.getElementById('descSerials').value.trim().split(/[\s,，、]+/).filter(Boolean);
   if (!confirm(list.length ? '要修正這些序號的品相描述嗎？\n' + list.join('、') : '要自動找「已上架、有寫瑕疵」的商品，修正品相描述嗎？\n（會先列出要改的文字給你確認）')) return;

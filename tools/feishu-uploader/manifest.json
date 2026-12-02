@@ -1,6 +1,6 @@
 {
- "version": "20261126-1305",
- "note": "新舊程度照備註往下調：寫痕跡多就不會是 90%；修正品相描述也會改新舊程度",
+ "version": "20261202-0922",
+ "note": "新增：賣掉的商品輸入序號就能在飛鼠下架（控制台紅框）",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -20,12 +20,12 @@
   {
    "path": "panel.html",
    "url": "f03.html.txt",
-   "sha256": "1438cc7e84955d303a8b6ab584e3914497883137fd3c467a2b899aae52962f30"
+   "sha256": "f269730a1e9e69d98ca93b8c2ccec6838f8ffb8f7d776a6d4073af9cd42b7310"
   },
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "1d89660d16775db9b16379cd0017da54d5d356628003c82b02393fb80bb62ecc"
+   "sha256": "ae37933a9b4e7488dc231a97ef54e3ef4ab51b255463bc03403235ff6beff59c"
   },
   {
    "path": "shopee-minqty.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "e3385f9613f314b13bb39ac39e276bf9928d46420ee63163ca2a4d6e644724fb"
+   "sha256": "f946d56b9cd5f938b38862c85332a6a54111b6bb61f19277c587cbf4efe1747b"
   },
   {
    "path": "使用說明.txt",
