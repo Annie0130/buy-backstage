@@ -279,10 +279,11 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
         <option value="nop">還沒定價的</option><option value="30">最近 30 天全部</option><option value="all">全部</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
-      <button onclick="priceExport()" style="padding:7px 14px;background:#2b8a3e;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔（勾選的）</button>
+      <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
+      <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
     </div>
-    <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「下載銀豹匯入檔」，下載的 Excel 直接拿去銀豹匯入（欄位跟商品導入模板一樣，售價已經填好）。</div>
+    <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
     <div style="overflow-x:auto"><table id="price-list" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
   </div>
 
@@ -978,7 +979,7 @@ function renderPricing() {
   if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
   const rows = pricingRows();
   const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString() : '—');
-  el.innerHTML = `<tr style="background:var(--gray-50);font-size:12px;color:#6b6b63"><th><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th>收購日</th><th>商品</th><th>序號</th><th>成本</th><th>售價</th><th></th></tr>`
+  el.innerHTML = `<tr style="background:var(--gray-50);font-size:12px;color:#6b6b63"><th><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th>收購日</th><th>商品</th><th>序號</th><th>成本</th><th>售價</th><th>銀豹</th><th></th></tr>`
     + rows.map((r, i) => {
       const f = r.fields;
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
@@ -989,8 +990,9 @@ function renderPricing() {
         <td style="white-space:nowrap">${money(f['收購總金額'])}</td>
         <td><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價"
           onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
+        <td style="font-size:12px;color:#2b8a3e;white-space:nowrap" title="${esc(f['銀豹建檔'] || '')}">${f['銀豹建檔'] ? '✓ ' + esc(String(f['銀豹建檔']).slice(5, 10)) : ''}</td>
         <td class="pmsg" style="font-size:12px;white-space:nowrap"></td></tr>`;
-    }).join('') + (rows.length ? '' : '<tr><td colspan="7" style="color:#8a96a5;padding:14px">🎉 沒有要定價的商品</td></tr>');
+    }).join('') + (rows.length ? '' : '<tr><td colspan="8" style="color:#8a96a5;padding:14px">🎉 沒有要定價的商品</td></tr>');
   priceCount();
 }
 function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
@@ -1013,6 +1015,42 @@ async function priceSave(inp, next) {
     msg.textContent = num && cost && num <= cost ? '⚠️ 比成本低' : '✓ 已存'; msg.style.color = num && cost && num <= cost ? '#c0392b' : '#2b8a3e';
     priceCount(); goNext();
   } catch (e) { msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
+}
+// 直接建進銀豹（Netlify 函式 pospal 代送；金鑰在 Netlify 環境變數）
+const POSPAL_API = '/.netlify/functions/pospal';
+async function pospalSend() {
+  const recs = allRecords.filter(r => priceSel.has(r.id));
+  if (!recs.length) { alert('請先勾選要送到銀豹的商品（定好售價會自動勾起來）'); return; }
+  const done = recs.filter(r => r.fields['銀豹建檔']);
+  const noPrice = recs.filter(r => !r.fields['銀豹建檔'] && !(Number(r.fields['售價']) > 0));
+  const todo = recs.filter(r => !r.fields['銀豹建檔'] && Number(r.fields['售價']) > 0);
+  if (!todo.length) { alert(done.length ? '勾選的都已經建過銀豹了（✓）' : '勾選的都還沒填售價'); return; }
+  const note = [done.length ? `${done.length} 件已經建過，略過` : '', noPrice.length ? `${noPrice.length} 件還沒填售價，略過` : ''].filter(Boolean).join('、');
+  if (!confirm(`要把 ${todo.length} 件建進銀豹嗎？${note ? '\n（' + note + '）' : ''}\n\n${todo.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}　NT$${r.fields['售價']}`).join('\n')}${todo.length > 8 ? '\n…' : ''}`)) return;
+  const today = todayIso();
+  let ok = 0; const fails = [], warns = [];
+  for (let i = 0; i < todo.length; i += 5) {
+    const batch = todo.slice(i, i + 5);
+    showToast(`送到銀豹中… ${i}/${todo.length}`);
+    let data;
+    try {
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: batch.map(r => ({cells: sheetCellsFor(r)}))})}, POSPAL_API);
+      data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    } catch (e) { batch.forEach(r => fails.push(`${r.fields['器材一']}：${e.message}`)); if (/次數用完|POSPAL_APP/.test(e.message)) break; continue; }
+    for (const res of data.results || []) {
+      const r = batch.find(x => String(x.fields['序號'] || '') === res.barcode); if (!r) continue;
+      if (res.ok) {
+        ok++;
+        r.fields['銀豹建檔'] = today;
+        adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': today}})}).catch(() => {});
+        if (res.warn) warns.push(`${r.fields['器材一']}：${res.warn}`);
+      } else fails.push(`${r.fields['器材一']}：${res.msg}`);
+    }
+    if (fails.some(f => /次數用完/.test(f))) break;
+  }
+  renderPricing();
+  alert(`✅ 建好 ${ok} 件${fails.length ? `\n❌ 沒建成功 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}${warns.length ? `\n⚠️ 要到銀豹確認：\n${warns.slice(0, 10).join('\n')}` : ''}`);
 }
 async function priceExport() {
   const recs = allRecords.filter(r => priceSel.has(r.id));

@@ -1,0 +1,136 @@
+// 銀豹（Pospal）開放 API 代理：後台「💰 定價」的「📤 送到銀豹」用。
+// 金鑰放 Netlify 環境變數：POSPAL_APP_ID、POSPAL_APP_KEY（不要寫進程式）。
+// 選填：POSPAL_HOST（預設 https://area9-win.pospal.cn）
+//       POSPAL_ATTRS 自定義欄位對應，例如「公水=attribute1,快門數=attribute2,盒單=attribute3」；
+//       沒設定時，公/水、快門數、盒單寫進商品描述。
+// 每天呼叫次數有限（目前 300 次，跟同一組 appId 的其他程式共用）：分類、供應商清單每次冷啟動只讀一次。
+//
+// GET                              檢查設定（不呼叫銀豹）
+// POST {items:[{cells}]}           新增商品（一次最多 10 件）；cells 跟試算表「商品導入模板」同欄位
+import crypto from 'node:crypto';
+import { adminAuthResult, adminAuthResponse } from '../lib/auth.js';
+
+const HOST = (process.env.POSPAL_HOST || 'https://area9-win.pospal.cn').replace(/\/+$/, '');
+const BASE = `${HOST}/pospal-api2/openapi/v1/`;
+
+// 銀豹的 uid 是 18～19 位數字，JavaScript 一般數字會失真：讀進來先變成文字，送出去再還原成數字
+const BIG = /("(?:uid|categoryUid|supplierUid|parentUid|productUid)"\s*:\s*)(-?\d{12,})/g;
+const big = (v) => `@@BIG:${v}@@`;
+function toBody(obj) { return JSON.stringify(obj).replace(/"@@BIG:(-?\d+)@@"/g, '$1'); }
+
+async function call(path, payload) {
+  const body = toBody({ appId: process.env.POSPAL_APP_ID, ...payload });
+  const sig = crypto.createHash('md5').update(process.env.POSPAL_APP_KEY + body, 'utf8').digest('hex').toUpperCase();
+  const res = await fetch(BASE + path, {
+    method: 'POST',
+    headers: { 'User-Agent': 'openApi', 'Content-Type': 'application/json; charset=utf-8', 'time-stamp': String(Date.now()), 'data-signature': sig },
+    body,
+  });
+  const text = (await res.text()).replace(BIG, '$1"$2"');
+  let data;
+  try { data = JSON.parse(text); } catch { data = { status: 'error', messages: [text.slice(0, 200)] }; }
+  if (String(data.status).toLowerCase() !== 'success') {
+    const msg = (data.messages || []).join('；') || `銀豹回應錯誤 ${res.status}`;
+    const err = new Error(/用完|请求量|請求量/.test(msg) ? '銀豹今天的 API 次數用完了，明天再試' : msg);
+    err.pospal = true;
+    throw err;
+  }
+  return data.data;
+}
+
+// 分頁讀全部（分類、供應商）
+async function readAll(path) {
+  const out = [];
+  let post;
+  for (let i = 0; i < 20; i++) {
+    const d = await call(path, post ? { postBackParameter: post } : {});
+    const list = (d && d.result) || [];
+    out.push(...list);
+    if (!d || !d.postBackParameter || list.length < (d.pageSize || 100)) break;
+    post = d.postBackParameter;
+  }
+  return out;
+}
+let CATS = null, SUPS = null;
+const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+async function lookups() {
+  if (!CATS) CATS = await readAll('productOpenApi/queryProductCategoryPages');
+  if (!SUPS) SUPS = await readAll('supplierOpenApi/querySupplierPages').catch(() => []);
+  return { cats: CATS, sups: SUPS };
+}
+
+function attrMap() {
+  const m = {};
+  for (const part of String(process.env.POSPAL_ATTRS || '').split(',')) {
+    const [k, v] = part.split('=').map((x) => (x || '').trim());
+    if (k && /^attribute[1-4]$/.test(v)) m[k] = v;
+  }
+  return m;
+}
+
+const num = (v) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; };
+
+async function createOne(cells, cats, sups, attrs) {
+  const name = String(cells['商品名稱'] || '').trim();
+  const barcode = String(cells['條碼'] || '').trim();
+  const buy = num(cells['進貨價']), sell = num(cells['銷售價']);
+  if (!name || !barcode) throw new Error('缺商品名稱或條碼');
+  if (!(sell > 0)) throw new Error('還沒填售價');
+  if (!(buy > 0)) throw new Error('進貨價是 0（銀豹不收 0）');
+  const cat = cats.find((c) => norm(c.name) === norm(cells['分類']));
+  const sup = sups.find((s) => norm(s.name) === norm(cells['供貨商']));
+  // 沒有對應自定義欄位的資訊，放進商品描述
+  const extra = [['公水', '公/水'], ['快門數', ''], ['盒單', '']]
+    .filter(([k]) => cells[k] && !attrs[k]).map(([k, label]) => (label ? `${label}：` : '') + cells[k]);
+  const info = {
+    name, barcode, buyPrice: buy, sellPrice: sell, stock: Number(cells['庫存量']) || 1, enable: 1,
+    description: extra.join('｜').slice(0, 6000),
+  };
+  if (cat) info.categoryUid = big(cat.uid);
+  if (sup) info.supplierUid = big(sup.uid);
+  const d = await call('productOpenApi/addProductInfo', { productInfo: info });
+  const uid = d && d.uid;
+  const set = {};
+  for (const [k, a] of Object.entries(attrs)) if (cells[k]) set[a] = String(cells[k]).slice(0, 200);
+  let attrNote = '';
+  if (uid && Object.keys(set).length) {
+    try { await call('productOpenApi/updateProductInfo', { productInfo: { uid: big(uid), ...set } }); }
+    catch (e) { attrNote = `（自定義欄位沒寫進去：${e.message}）`; }
+  }
+  const warn = [!cat ? `銀豹找不到分類「${cells['分類'] || '空白'}」，沒有設分類` : '', !sup && cells['供貨商'] ? `找不到供貨商「${cells['供貨商']}」` : '', attrNote].filter(Boolean).join('；');
+  return { uid: uid ? String(uid) : '', warn };
+}
+
+export default async (req) => {
+  if (!process.env.ADMIN_PASSWORD) return Response.json({ error: '伺服器未設定 ADMIN_PASSWORD' }, { status: 500 });
+  const auth = await adminAuthResult(req);
+  if (auth !== 'ok') return adminAuthResponse(auth);
+  const ready = !!(process.env.POSPAL_APP_ID && process.env.POSPAL_APP_KEY);
+
+  if (req.method === 'GET') {
+    return Response.json({ ready, host: HOST, attrs: attrMap() });
+  }
+  if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
+  if (!ready) return Response.json({ error: 'Netlify 還沒設定 POSPAL_APP_ID / POSPAL_APP_KEY' }, { status: 500 });
+
+  let body;
+  try { body = await req.json(); } catch { return Response.json({ error: '資料格式錯誤' }, { status: 400 }); }
+  const items = Array.isArray(body && body.items) ? body.items : [];
+  if (!items.length || items.length > 10) return Response.json({ error: '一次要 1～10 件' }, { status: 400 });
+
+  let lk;
+  try { lk = await lookups(); } catch (e) { return Response.json({ error: e.message }, { status: 502 }); }
+  const attrs = attrMap();
+  const results = [];
+  for (const it of items) {
+    const cells = (it && it.cells) || {};
+    try {
+      const r = await createOne(cells, lk.cats, lk.sups, attrs);
+      results.push({ barcode: String(cells['條碼'] || ''), ok: true, ...r });
+    } catch (e) {
+      results.push({ barcode: String(cells['條碼'] || ''), ok: false, msg: e.message });
+      if (/次數用完/.test(e.message)) break;   // 額度用完就不要再試
+    }
+  }
+  return Response.json({ results });
+};
