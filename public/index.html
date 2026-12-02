@@ -121,6 +121,10 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     style="flex:1;padding:12px;border:none;border-bottom:2px solid var(--black);background:none;font-size:13px;font-weight:700;color:var(--black);cursor:pointer;font-family:inherit">
     📋 收購紀錄
   </button>
+  <button id="tab-price" onclick="switchTab('price')"
+    style="flex:1;padding:12px;border:none;border-bottom:2px solid transparent;background:none;font-size:13px;font-weight:600;color:var(--gray-400);cursor:pointer;font-family:inherit;white-space:nowrap">
+    💰 定價
+  </button>
   <button id="tab-stats" onclick="switchTab('stats')"
     style="flex:1;padding:12px;border:none;border-bottom:2px solid transparent;background:none;font-size:13px;font-weight:600;color:var(--gray-400);cursor:pointer;font-family:inherit">
     📊 統計分析
@@ -264,6 +268,22 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
         <div id="legend-customers"></div>
       </div>
     </div>
+  </div>
+
+  <!-- 快速定價：一頁打完售價（Enter 存檔跳下一件），再下載銀豹匯入檔 -->
+  <style>#price-list th,#price-list td{padding:7px 6px;border-bottom:1px solid var(--gray-100);vertical-align:middle;text-align:left}#price-list input.pp{width:96px;padding:6px 8px;border:1px solid var(--gray-200);border-radius:6px;font-size:14px;font-family:inherit}#price-list tr.saved input.pp{border-color:#2b8a3e;background:#f0faf3}</style>
+  <div id="view-price" style="display:none;padding-bottom:60px">
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
+      <div style="font-size:15px;font-weight:700">💰 快速定價</div>
+      <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
+        <option value="nop">還沒定價的</option><option value="30">最近 30 天全部</option><option value="all">全部</option>
+      </select>
+      <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
+      <button onclick="priceExport()" style="padding:7px 14px;background:#2b8a3e;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔（勾選的）</button>
+      <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
+    </div>
+    <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「下載銀豹匯入檔」，下載的 Excel 直接拿去銀豹匯入（欄位跟商品導入模板一樣，售價已經填好）。</div>
+    <div style="overflow-x:auto"><table id="price-list" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
   </div>
 
   <!-- 印卡區：排隊等著印的、印卡紀錄（Airtable「印卡清單」表） -->
@@ -903,6 +923,116 @@ async function markForListing(on){
   if (noPrice) setTimeout(() => alert(`有 ${noPrice} 筆還沒填售價，上架腳本會先跳過，記得到「✏️ 編輯」補上售價。`), 300);
 }
 
+// 一筆收購紀錄 → 銀豹「商品導入模板」的一列（送到試算表、下載匯入檔共用）
+const SHEET_BRANDS = ['Canon','Fujifilm','Leica','Nikon','Olympus','Panasonic','Pentax','Ricoh','Sony','Sigma','Hasselblad','Tamron','DJI','Insta360','Zeiss'];
+function sheetCellsFor(r) {
+  const f = r.fields;
+  const name = f['器材一'] || '';
+  if (!name) return null;
+  const warranty = f['原廠保固'] || '';
+  const fnNote = (f['功能備註'] || '').split('\n').map(l => l.trim())
+    .filter(l => l && !l.startsWith('[機身]') && !l.startsWith('[鏡頭]'))
+    .map(l => l.replace(/^[^：]+：異常：/, '').replace(/^[^：]+：/, '').trim()).filter(Boolean).join('\n');
+  // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
+  const shutterField = [
+    warranty.startsWith('在保') ? warranty : '',
+    sheetShortAcc(f['配件清單'] || ''),
+    f['快門數'] || '',
+    sheetShortFn(fnNote),
+  ].filter(Boolean).join(' | ');
+  const brand = SHEET_BRANDS.find(b => name.toLowerCase().includes(b.toLowerCase())) || (/^lumix/i.test(name) ? 'Panasonic' : '');
+  const isLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && /\d\s*mm|鏡頭/i.test(name.split('+')[0]));
+  const origin = f['貨品來源'] || '';
+  return {
+    '商品名稱': name,
+    '分類': brand ? `${brand} ${isLens ? '鏡頭' : '相機'}` : (isLens ? '鏡頭' : '相機'),
+    '條碼': String(f['序號'] || ''),
+    '庫存量': 1,
+    '進貨價': f['收購總金額'] || '',
+    '銷售價': f['售價'] || '',
+    '品牌': brand,
+    '供貨商': f['進貨管道'] || '現場客人',
+    '公水': origin === '不影響' ? '' : origin,
+    '快門數': shutterField,
+    '盒單': f['盒單'] || '',
+  };
+}
+
+// ─── 快速定價 ───
+const priceSel = new Set();
+function pricingRows() {
+  const mode = (document.getElementById('price-filter') || {}).value || 'nop';
+  const q = ((document.getElementById('price-q') || {}).value || '').trim().toLowerCase();
+  const since = Date.now() - 30 * 864e5;
+  return allRecords.filter(r => {
+    const f = r.fields;
+    if (!String(f['器材一'] || '').trim()) return false;
+    if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
+    if (mode === 'nop') return !(Number(f['售價']) > 0) || priceSel.has(r.id);   // 剛定好的先留在畫面上
+    if (mode === '30') return new Date(f['交易日期'] || r.createdTime || 0).getTime() >= since;
+    return true;
+  }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
+}
+function renderPricing() {
+  const el = document.getElementById('price-list');
+  if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
+  const rows = pricingRows();
+  const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString() : '—');
+  el.innerHTML = `<tr style="background:var(--gray-50);font-size:12px;color:#6b6b63"><th><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th>收購日</th><th>商品</th><th>序號</th><th>成本</th><th>售價</th><th></th></tr>`
+    + rows.map((r, i) => {
+      const f = r.fields;
+      return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
+        <td><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
+        <td style="white-space:nowrap;color:#6b6b63">${esc(String(f['交易日期'] || '').slice(5))}</td>
+        <td>${esc(f['器材一'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}</td>
+        <td style="color:#6b6b63">${esc(f['序號'] || '')}</td>
+        <td style="white-space:nowrap">${money(f['收購總金額'])}</td>
+        <td><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
+        <td class="pmsg" style="font-size:12px;white-space:nowrap"></td></tr>`;
+    }).join('') + (rows.length ? '' : '<tr><td colspan="7" style="color:#8a96a5;padding:14px">🎉 沒有要定價的商品</td></tr>');
+  priceCount();
+}
+function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
+function priceSelAll(on) { pricingRows().forEach(r => on ? priceSel.add(r.id) : priceSel.delete(r.id)); renderPricing(); }
+async function priceSave(inp, next) {
+  const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
+  const tr = inp.closest('tr'), msg = tr.querySelector('.pmsg');
+  const v = String(inp.value).replace(/[^\d]/g, ''), num = v ? Number(v) : 0;
+  const goNext = () => { if (!next) return; const all = [...document.querySelectorAll('#price-list input.pp')]; const k = all.indexOf(inp); if (all[k + 1]) { all[k + 1].focus(); all[k + 1].select(); } };
+  if (num === (Number(rec.fields['售價']) || 0)) { goNext(); return; }   // 沒改就不存
+  inp.value = v;
+  msg.textContent = '存檔中…'; msg.style.color = '#8a96a5';
+  try {
+    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': num || null}})});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data.error && (data.error.message || data.error)) || ('HTTP ' + res.status));
+    rec.fields['售價'] = num || undefined;
+    if (num) { priceSel.add(id); tr.classList.add('saved'); tr.querySelector('input[type=checkbox]').checked = true; } else tr.classList.remove('saved');
+    const cost = Number(rec.fields['收購總金額']) || 0;
+    msg.textContent = num && cost && num <= cost ? '⚠️ 比成本低' : '✓ 已存'; msg.style.color = num && cost && num <= cost ? '#c0392b' : '#2b8a3e';
+    priceCount(); goNext();
+  } catch (e) { msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
+}
+async function priceExport() {
+  const recs = allRecords.filter(r => priceSel.has(r.id));
+  if (!recs.length) { alert('請先勾選要匯入銀豹的商品（定好售價會自動勾起來）'); return; }
+  const noPrice = recs.filter(r => !(Number(r.fields['售價']) > 0));
+  if (noPrice.length && !confirm(`有 ${noPrice.length} 件還沒填售價（銀豹匯入售價是必填）：\n${noPrice.slice(0, 5).map(r => r.fields['器材一']).join('\n')}\n\n還是要下載嗎？（這幾件會不放進檔案）`)) return;
+  const ok = recs.filter(r => Number(r.fields['售價']) > 0);
+  if (!ok.length) return;
+  await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  const head = ['商品名稱', '分類（必填）', '條碼', '庫存量', '進貨價（必填）', '銷售價（必填）', '品牌', '供貨商', '公/水', '快門數', '盒單', '商品描述'];
+  const data = [head, ...ok.map(r => { const c = sheetCellsFor(r); return [c['商品名稱'], c['分類'], c['條碼'], 1, Number(c['進貨價']) || '', Number(c['銷售價']), c['品牌'], c['供貨商'], c['公水'], c['快門數'], c['盒單'], '']; })];
+  const ws = XLSX.utils.aoa_to_sheet(data);
+  ok.forEach((r, i) => { const cell = ws[XLSX.utils.encode_cell({r: i + 1, c: 2})]; if (cell) { cell.t = 's'; cell.v = String(r.fields['序號'] || ''); } });   // 條碼一律當文字（開頭的 0 不會不見）
+  ws['!cols'] = [{wch: 36}, {wch: 14}, {wch: 14}, {wch: 6}, {wch: 10}, {wch: 10}, {wch: 10}, {wch: 10}, {wch: 8}, {wch: 50}, {wch: 10}, {wch: 10}];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '商品導入模板');
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  XLSX.writeFile(wb, `銀豹匯入_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${ok.length}件.xlsx`);
+  showToast(`📥 已下載 ${ok.length} 件，拿去銀豹匯入就好`);
+}
+
 async function exportSelected(){
   const checkedIds = selectedIds();
   if(!checkedIds.length){ alert('請先勾選要匯入的紀錄'); return; }
@@ -912,53 +1042,9 @@ async function exportSelected(){
 
   const rows = [];
   for(const r of selected){
-    const f = r.fields;
-    // 現在每筆是單台器材，直接用器材一
-    const name = f['器材一']||'';
-    if(!name) continue;
-
-    const serial = f['序號']||'';
-    const origin = f['貨品來源']||'';
-    const warranty = f['原廠保固']||'';
-    const acc = f['配件清單']||'';
-    const shutterRaw = f['快門數']||'';
-    const boxDoc = f['盒單']||'';
-
-    // 清理功能備註
-    const fnNoteRaw = f['功能備註']||'';
-    const fnNote = fnNoteRaw
-      .split('\n').map(l=>l.trim())
-      .filter(l=>l && !l.startsWith('[機身]') && !l.startsWith('[鏡頭]'))
-      .map(l=>l.replace(/^[^：]+：異常：/,'').replace(/^[^：]+：/,'').trim())
-      .filter(Boolean).join('\n');
-
-    // 保固只帶在保日期
-    const warrantyDisplay = warranty && warranty.startsWith('在保') ? warranty : '';
-
-    // 快門數欄位
-    const shutterField = [
-      warrantyDisplay||'',
-      sheetShortAcc(acc)||'',
-      shutterRaw||'',
-      sheetShortFn(fnNote)||'',
-    ].filter(Boolean).join(' | ');
-
-    rows.push({
-      airtableId: r.id, // 讓試算表記下這一列對應哪筆 Airtable 紀錄，KEY 售價時才找得到
-      cells: {
-        '商品名稱': name,
-        '分類': '',
-        '條碼': String(serial),
-        '庫存量': 1,
-        '進貨價': f['收購總金額']||'',
-        '銷售價': '',
-        '品牌': '',
-        '供貨商': f['進貨管道'] || '現場客人',
-        '公水': origin === '不影響' ? '' : origin,
-        '快門數': shutterField,
-        '盒單': boxDoc,
-      },
-    });
+    const cells = sheetCellsFor(r);
+    if (!cells) continue;
+    rows.push({ airtableId: r.id, cells });   // airtableId：讓試算表記下這一列對應哪筆 Airtable 紀錄，KEY 售價時才找得到
   }
   if(!rows.length){ alert('勾選的紀錄沒有器材名稱'); return; }
 
@@ -1464,7 +1550,7 @@ setTimeout(() => { try { if (!posLoaded) loadPos().then(() => { try { updateList
 <script>
 // ── Tab 切換 ──
 function switchTab(tab){
-  ['records', 'stats', 'pos', 'print'].forEach(t => {
+  ['records', 'price', 'stats', 'pos', 'print'].forEach(t => {
     const on = t === tab;
     document.getElementById('view-' + t).style.display = on ? 'block' : 'none';
     const b = document.getElementById('tab-' + t);
@@ -1473,6 +1559,7 @@ function switchTab(tab){
     b.style.fontWeight = on ? '700' : '600';
   });
   if (tab === 'stats') renderStats();
+  if (tab === 'price') renderPricing();
   if (tab === 'pos' && !posLoaded) loadPos();
   if (tab === 'print') loadPrintArea();
 }
