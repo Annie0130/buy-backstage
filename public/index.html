@@ -316,6 +316,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <label style="font-size:12px;color:var(--gray-600);display:flex;align-items:center;gap:4px"><input type="checkbox" id="pos-acc" onchange="renderPos()">含配件類</label>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
+      <button onclick="posSyncPospal()" style="padding:7px 12px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">🔄 從銀豹同步</button>
       <label style="padding:7px 12px;background:#2b8a3e;color:#fff;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer">📥 匯入 POS 檔<input type="file" accept=".xlsx,.xls,.csv" onchange="posImportFile(this.files[0]);this.value=''" style="display:none"></label>
       <button onclick="posSelectAll(true)" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">全選畫面上的</button>
       <button onclick="posSelectAll(true, true)" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">全選未印過的</button>
@@ -3854,8 +3855,20 @@ async function posImportFile(file) {
     await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
     const wb = XLSX.read(await file.arrayBuffer(), {type: 'array'});
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval: ''});
-    if (!rows.length) throw new Error('檔案裡沒有資料');
-    const headers = Object.keys(rows[0]);
+    posProg('');
+    await posImportRows(rows, 'POS 檔', true);
+  } catch (e) {
+    posProg('');
+    alert('匯入失敗：' + e.message);
+  }
+}
+
+// 共用：把 POS 的商品列（Excel 或銀豹 API，欄位名稱一樣）寫進「📦 POS 庫存」
+// canMarkSold：確定拿到「全部」在庫商品時才把專區有、這份沒有的標成已售出
+async function posImportRows(rows, label, canMarkSold) {
+  try {
+    if (!rows.length) throw new Error('沒有資料');
+    const headers = [...new Set(rows.flatMap(r => Object.keys(r)))];
     const COLS = Object.assign({}, STOCK_COLS, {brand: ['品牌'], supplier: ['供货商', '供貨商']});
     const col = {};
     for (const [k, names] of Object.entries(COLS)) col[k] = headers.find(h => names.includes(h.replace(/[（(]必填[)）]/g, '').trim()));
@@ -3875,11 +3888,11 @@ async function posImportFile(file) {
       const reparse = (old.fields['POS備註'] || '') !== it.base['POS備註'] || !old.fields['新舊程度'];
       ops.push({id: old.id, fields: Object.assign({}, it.base, reparse ? it.parsed : {})}); nUpd++;
     }
-    for (const r of posRecs) {
+    if (canMarkSold) for (const r of posRecs) {
       if ((r.fields['狀態'] || '在庫') === '在庫' && !inFile.has(String(r.fields['條碼'] || '').trim())) { ops.push({id: r.id, fields: {'狀態': '已售出'}}); nSold++; }
     }
     posProg('');
-    if (!confirm(`POS 檔有庫存的 ${items.length} 件：\n・新增 ${nNew} 件\n・更新 ${nUpd} 件（售價、備註等）\n・專區裡有、但這份檔案沒有的 ${nSold} 件會標成「已售出」\n\n要開始匯入嗎？`)) return;
+    if (!confirm(`${label}有庫存的 ${items.length} 件：\n・新增 ${nNew} 件\n・更新 ${nUpd} 件（售價、備註等）\n${canMarkSold ? `・專區裡有、但${label}沒有的 ${nSold} 件會標成「已售出」` : '・這次沒有讀完全部商品，不會標「已售出」'}\n\n要開始寫入嗎？`)) return;
     posBusy = true;
     let ok = 0;
     for (let i = 0; i < ops.length; i += 10) {
@@ -3892,11 +3905,49 @@ async function posImportFile(file) {
       posProg(`匯入中 ${ok} / ${ops.length}`);
       await new Promise(x => setTimeout(x, 250));
     }
-    posProg(`✅ 匯入完成：新增 ${nNew}、更新 ${nUpd}、標已售出 ${nSold}`);
+    posProg(`✅ ${label}同步完成：新增 ${nNew}、更新 ${nUpd}、標已售出 ${nSold}`);
     await loadPos();
   } catch (e) {
     posProg('');
-    alert('匯入失敗：' + e.message + '\n已經寫進去的不會重複，修正後再匯入一次即可。');
+    alert('寫入失敗：' + e.message + '\n已經寫進去的不會重複，修正後再做一次即可。');
+  } finally { posBusy = false; }
+}
+
+// 從銀豹 API 讀在庫商品（只讀不寫銀豹），轉成跟 POS 匯出 Excel 一樣的欄位，再走同一套寫入流程
+async function posSyncPospal() {
+  if (posBusy) return;
+  if (!posLoaded) await loadPos();
+  if (!confirm('要從銀豹讀目前的在庫商品，同步到這個「POS 庫存」專區嗎？\n（只讀銀豹、不改銀豹；寫入前會先列出新增／更新／已售出幾件給你確認）\n\n每 100 件商品會用掉 1 次銀豹 API（每天 300 次，跟儀表板共用）。')) return;
+  posBusy = true;
+  try {
+    posProg('讀銀豹分類、供應商…');
+    const mres = await adminFetch('?action=meta', {}, POSPAL_API);
+    const meta = await mres.json().catch(() => ({}));
+    if (!mres.ok) throw new Error(meta.error || ('HTTP ' + mres.status));
+    const colOf = {}; for (const [k, a] of Object.entries(meta.attrs || {})) colOf[a] = {'公水': '公/水', '快門數': '快門數', '盒單': '盒單'}[k] || k;
+    const rows = []; let next = null, pages = 0, complete = false;
+    do {
+      const res = await adminFetch('?action=page' + (next ? '&next=' + encodeURIComponent(JSON.stringify(next)) : ''), {}, POSPAL_API);
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { if (!rows.length) throw new Error(d.error || ('HTTP ' + res.status)); alert('讀到一半停了：' + (d.error || res.status) + '\n這次不會標「已售出」。'); break; }
+      pages++;
+      for (const p of d.items || []) {
+        if (!(p.stock > 0) || p.enable === 0 || !p.barcode) continue;
+        const r = {'名称': p.name, '条码': p.barcode, '库存量': p.stock, '销售价': p.sellPrice, '分类': (meta.cats || {})[p.categoryUid] || '', '供货商': (meta.sups || {})[p.supplierUid] || ''};
+        for (const a of ['attribute1', 'attribute2', 'attribute3', 'attribute4']) if (colOf[a] && p[a]) r[colOf[a]] = p[a];
+        rows.push(r);
+      }
+      next = d.next;
+      if (!next) complete = true;
+      posProg(`讀銀豹商品中… 第 ${pages} 頁，在庫 ${rows.length} 件`);
+    } while (next && pages < 200);
+    posBusy = false;
+    posProg('');
+    if (!Object.keys(meta.attrs || {}).length) alert('提醒：還沒設定銀豹自定義欄位對應（公/水、快門數、盒單），這次只會同步名稱、條碼、售價、庫存、分類。');
+    await posImportRows(rows, '銀豹', complete);
+  } catch (e) {
+    posProg('');
+    alert('從銀豹同步失敗：' + e.message);
   } finally { posBusy = false; }
 }
 </script>

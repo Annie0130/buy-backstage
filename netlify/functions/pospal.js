@@ -41,17 +41,18 @@ async function call(path, payload) {
   return data.data;
 }
 
-// 分頁讀全部（分類、供應商）
-async function readAll(path) {
+// 分頁讀全部；complete＝真的讀到最後一頁（沒讀完時不能拿來判斷「賣掉了」）
+async function readAll(path, maxPages = 20) {
   const out = [];
-  let post;
-  for (let i = 0; i < 20; i++) {
+  let post, complete = false;
+  for (let i = 0; i < maxPages; i++) {
     const d = await call(path, post ? { postBackParameter: post } : {});
     const list = (d && d.result) || [];
     out.push(...list);
-    if (!d || !d.postBackParameter || list.length < (d.pageSize || 100)) break;
+    if (!d || !d.postBackParameter || list.length < (d.pageSize || 100)) { complete = true; break; }
     post = d.postBackParameter;
   }
+  out.complete = complete;
   return out;
 }
 let CATS = null, SUPS = null;
@@ -111,7 +112,32 @@ export default async (req) => {
   const ready = !!(PP_ID() && PP_KEY());
 
   if (req.method === 'GET') {
-    return Response.json({ ready, host: HOST, attrs: attrMap() });
+    const sp = new URL(req.url).searchParams, action = sp.get('action');
+    if (!action) return Response.json({ ready, host: HOST, attrs: attrMap() });
+    // 以下給後台「📦 POS 庫存」從銀豹同步用（只讀不寫）。Netlify 一次只能跑約 10 秒，所以一頁一頁讀，後台自己接起來
+    if (!ready) return Response.json({ error: 'Netlify 還沒設定銀豹金鑰（POSPAL_APPID／POSPAL_APPKEY）' }, { status: 500 });
+    try {
+      if (action === 'meta') {   // 分類、供應商名稱和自定義欄位對應（各 1 次 API）
+        const { cats, sups } = await lookups();
+        return Response.json({ cats: Object.fromEntries(cats.map((c) => [String(c.uid), c.name])), sups: Object.fromEntries(sups.map((x) => [String(x.uid), x.name])), attrs: attrMap() });
+      }
+      if (action === 'page') {   // 商品一頁（100 件，1 次 API）；next 有值就再用 next 讀下一頁
+        let post;
+        try { post = sp.get('next') ? JSON.parse(sp.get('next')) : undefined; } catch { return Response.json({ error: 'next 格式錯誤' }, { status: 400 }); }
+        const d = await call('productOpenApi/queryProductPages', post ? { postBackParameter: post } : {});
+        const list = (d && d.result) || [];
+        const items = list.map((p) => ({
+          name: p.name || '', barcode: String(p.barcode || '').trim(), stock: Number(p.stock) || 0, sellPrice: Number(p.sellPrice) || 0,
+          enable: p.enable, categoryUid: String(p.categoryUid || ''), supplierUid: String(p.supplierUid || ''),
+          attribute1: p.attribute1 || '', attribute2: p.attribute2 || '', attribute3: p.attribute3 || '', attribute4: p.attribute4 || '',
+        }));
+        const done = !d || !d.postBackParameter || list.length < (d.pageSize || 100);
+        return Response.json({ items, next: done ? null : d.postBackParameter });
+      }
+      return Response.json({ error: '不認得的 action' }, { status: 400 });
+    } catch (e) {
+      return Response.json({ error: e.message }, { status: 502 });
+    }
   }
   if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
   if (!ready) return Response.json({ error: 'Netlify 還沒設定銀豹金鑰（POSPAL_APPID／POSPAL_APPKEY）' }, { status: 500 });
