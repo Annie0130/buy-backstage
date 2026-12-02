@@ -498,7 +498,7 @@ function airtableToRow(f, tag) {
     盒單: str(f['盒單']),
     商品描述: buildListingText(f),
     商品介紹: str(f['商品介紹']),
-    新舊程度: str(f['新舊程度']),
+    新舊程度: adjustCond(str(f['新舊程度']), f['功能備註']),
     Y2K: str(f['CCD／Y2K'] && f['CCD／Y2K'].name ? f['CCD／Y2K'].name : f['CCD／Y2K']), // 'CCD 相機'／'Y2K 復古'／''
     快門次數: (str(f['快門數'] || '').match(/(\d{2,})/) || [])[1] || '',
     交易日期: str(f['交易日期']),
@@ -575,7 +575,7 @@ const FEATURE_RULES = [
   [/散景/, '散景美'], [/微距/, '微距'], [/星空/, '星空'], [/人像/, '人像'], [/風景/, '風景'], [/運動|鳥|生態|飛機/, '拍運動生態'],
   [/閃燈/, '有閃燈'], [/觸控/, '觸控螢幕'], [/新手|入門/, '新手適合'],
 ];
-const CONDITION_WORDS = /快門少|極新品|全新品|近全新|快門數?\s*\d+|外觀漂亮|新品/g;
+const CONDITION_WORDS = /快門少|極新品|全新品|近全新|全新|快門數?\s*\d+|外觀漂亮|新品/g;
 // 拍攝場景詞（優先放進標題；每件最多 SCENE_MAX 個）
 const SCENE_MAX = 3;
 const SCENES = {
@@ -730,7 +730,8 @@ function conditionWords(r) {
   const w = [];
   const shots = Number(r['快門次數']);
   if (gearType(r) !== 'lens' && shots > 0 && shots <= 10000) w.push('快門少');
-  if (/全新|近無使用痕跡/.test(r['新舊程度'] || '')) w.push('極新品');
+  if (/全新/.test(r['新舊程度'] || '')) w.push('全新');           // 全新品標題一定寫「全新」
+  else if (/近無使用痕跡/.test(r['新舊程度'] || '')) w.push('極新品');
   return w;
 }
 // 組標題，太長時依序拿掉：①林相攝影 ②最後面的特色詞；「快門少／極新品」和型號一定保留
@@ -751,7 +752,7 @@ function buildTitle(r) {
   const name = r['商品名稱'] || '';
   const serial = r['條碼'] || '';
   const t = gearType(r);
-  const used = t === 'lens' ? '二手鏡頭' : '二手相機';
+  const used = /全新/.test(r['新舊程度'] || '') ? '' : t === 'lens' ? '二手鏡頭' : '二手相機';   // 全新品不寫「二手」
   const cond = conditionWords(r);
   const old = lookupOldTitle(name);
   if (old) {
@@ -789,7 +790,7 @@ function buildShopeeTitle(r) {
   const serial = r['條碼'] || '';
   const tail = serial ? ` #${serial}` : '';
   const t = gearType(r);
-  const used = t === 'lens' ? '二手鏡頭' : '二手相機';
+  const used = /全新/.test(r['新舊程度'] || '') ? '' : t === 'lens' ? '二手鏡頭' : '二手相機';   // 全新品不寫「二手」
   const first = t === 'lens' ? [...sceneWords(r), ...conditionWords(r)] : [...conditionWords(r), ...sceneWords(r)];
   const words = [...new Set([...first, ...titleFeatures(r), used])];
   for (const model of shortModelVariants(r['商品名稱'] || '')) {
