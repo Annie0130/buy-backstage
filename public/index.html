@@ -276,11 +276,12 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
       <div style="font-size:15px;font-weight:700">💰 快速定價</div>
       <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
-        <option value="nop">還沒定價的</option><option value="30">最近 30 天全部</option><option value="all">全部</option>
+        <option value="nop">還沒定價（最近 14 天）</option><option value="nopall">還沒定價（全部，含以前的）</option><option value="30">最近 30 天全部</option><option value="all">全部</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
       <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
+      <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
     </div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
@@ -970,8 +971,10 @@ function pricingRows() {
     const f = r.fields;
     if (!String(f['器材一'] || '').trim()) return false;
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
-    if (mode === 'nop') return !(Number(f['售價']) > 0) || priceSel.has(r.id);   // 剛定好的先留在畫面上
-    if (mode === '30') return new Date(f['交易日期'] || r.createdTime || 0).getTime() >= since;
+    const d = new Date(f['交易日期'] || r.createdTime || 0).getTime();
+    if (mode === 'nop') return (!(Number(f['售價']) > 0) && d >= Date.now() - 14 * 864e5) || priceSel.has(r.id);   // 新貨；剛定好的先留在畫面上
+    if (mode === 'nopall') return !(Number(f['售價']) > 0) || priceSel.has(r.id);
+    if (mode === '30') return d >= since;
     return true;
   }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
 }
@@ -981,7 +984,7 @@ function renderPricing() {
   const rows = pricingRows();
   const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString() : '—');
   el.innerHTML = `<tr style="background:var(--gray-50);font-size:12px;color:#6b6b63"><th><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th>收購日</th><th>商品</th><th>序號</th><th>成本</th><th>售價</th><th>銀豹</th><th></th></tr>`
-    + rows.map((r, i) => {
+    + rows.slice(0, 300).map((r, i) => {
       const f = r.fields;
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
         <td><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
@@ -993,7 +996,7 @@ function renderPricing() {
           onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
         <td style="font-size:12px;color:#2b8a3e;white-space:nowrap" title="${esc(f['銀豹建檔'] || '')}">${f['銀豹建檔'] ? '✓ ' + esc(String(f['銀豹建檔']).slice(5, 10)) : ''}</td>
         <td class="pmsg" style="font-size:12px;white-space:nowrap"></td></tr>`;
-    }).join('') + (rows.length ? '' : '<tr><td colspan="8" style="color:#8a96a5;padding:14px">🎉 沒有要定價的商品</td></tr>');
+    }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="8" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="8" style="color:#8a96a5;padding:14px">🎉 最近 14 天沒有要定價的商品（以前的可以從選單切到「全部」）</td></tr>');
   priceCount();
 }
 function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
@@ -1052,6 +1055,30 @@ async function pospalSend() {
   }
   renderPricing();
   alert(`✅ 建好 ${ok} 件${fails.length ? `\n❌ 沒建成功 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}${warns.length ? `\n⚠️ 要到銀豹確認：\n${warns.slice(0, 10).join('\n')}` : ''}`);
+}
+// 以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」（銀豹的售價）補回來
+async function priceFromPos() {
+  if (typeof loadPos === 'function' && !posLoaded) { showToast('讀 POS 庫存中…'); await loadPos(); }
+  const nz = (x) => String(x || '').trim().toUpperCase().replace(/^0+/, '');
+  const posPrice = new Map();
+  for (const r of (typeof posRecs !== 'undefined' ? posRecs : [])) { const p = Number(r.fields['售價']); if (p > 0 && r.fields['條碼']) posPrice.set(nz(r.fields['條碼']), p); }
+  const todo = allRecords.filter(r => !(Number(r.fields['售價']) > 0) && r.fields['序號'] && posPrice.has(nz(r.fields['序號'])));
+  const noPrice = allRecords.filter(r => !(Number(r.fields['售價']) > 0)).length;
+  if (!todo.length) { alert(`沒有可以補的：沒售價的 ${noPrice} 筆，在 POS 庫存裡都找不到同序號的售價（可能早就賣掉了）。`); return; }
+  if (!confirm(`沒售價的 ${noPrice} 筆裡，有 ${todo.length} 筆在 POS 庫存找得到同序號的售價，要補進收購紀錄嗎？\n\n${todo.slice(0, 6).map(r => `${r.fields['器材一']}（${r.fields['序號']}）→ NT$${posPrice.get(nz(r.fields['序號']))}`).join('\n')}${todo.length > 6 ? '\n…' : ''}\n\n（只補空白的，已經有售價的不會改）`)) return;
+  let ok = 0, fail = 0;
+  for (const [i, r] of todo.entries()) {
+    const price = posPrice.get(nz(r.fields['序號']));
+    try {
+      const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': price}})});
+      if (res.status === 429) { await new Promise(x => setTimeout(x, 3000)); const again = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': price}})}); if (!again.ok) throw 0; }
+      else if (!res.ok) throw 0;
+      r.fields['售價'] = price; ok++;
+    } catch (e) { fail++; }
+    if (i % 10 === 9) { showToast(`補售價中… ${i + 1}/${todo.length}`); await new Promise(x => setTimeout(x, 300)); }
+  }
+  renderPricing();
+  alert(`✅ 補好 ${ok} 筆售價${fail ? `，${fail} 筆失敗（再按一次會補剩下的）` : ''}`);
 }
 async function priceExport() {
   const recs = allRecords.filter(r => priceSel.has(r.id));
