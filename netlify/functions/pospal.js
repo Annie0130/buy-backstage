@@ -1,5 +1,5 @@
 // 銀豹（Pospal）開放 API 代理：後台「💰 定價」的「📤 送到銀豹」用。
-// 金鑰放 Netlify 環境變數：POSPAL_APP_ID、POSPAL_APP_KEY（不要寫進程式）。
+// 金鑰放 Netlify 環境變數：POSPAL_APPID、POSPAL_APPKEY（也接受 POSPAL_APP_ID、POSPAL_APP_KEY；不要寫進程式）。
 // 選填：POSPAL_HOST（預設 https://area9-win.pospal.cn）
 //       POSPAL_ATTRS 自定義欄位對應，例如「公水=attribute1,快門數=attribute2,盒單=attribute3」；
 //       沒設定時，公/水、快門數、盒單寫進商品描述。
@@ -10,6 +10,9 @@
 import crypto from 'node:crypto';
 import { adminAuthResult, adminAuthResponse } from '../lib/auth.js';
 
+// 兩種名稱都可以（Grok 設的是 POSPAL_APPID／POSPAL_APPKEY）
+const PP_ID = () => process.env.POSPAL_APP_ID || process.env.POSPAL_APPID;
+const PP_KEY = () => process.env.POSPAL_APP_KEY || process.env.POSPAL_APPKEY;
 const HOST = (process.env.POSPAL_HOST || 'https://area9-win.pospal.cn').replace(/\/+$/, '');
 const BASE = `${HOST}/pospal-api2/openapi/v1/`;
 
@@ -19,8 +22,8 @@ const big = (v) => `@@BIG:${v}@@`;
 function toBody(obj) { return JSON.stringify(obj).replace(/"@@BIG:(-?\d+)@@"/g, '$1'); }
 
 async function call(path, payload) {
-  const body = toBody({ appId: process.env.POSPAL_APP_ID, ...payload });
-  const sig = crypto.createHash('md5').update(process.env.POSPAL_APP_KEY + body, 'utf8').digest('hex').toUpperCase();
+  const body = toBody({ appId: PP_ID(), ...payload });
+  const sig = crypto.createHash('md5').update(PP_KEY() + body, 'utf8').digest('hex').toUpperCase();
   const res = await fetch(BASE + path, {
     method: 'POST',
     headers: { 'User-Agent': 'openApi', 'Content-Type': 'application/json; charset=utf-8', 'time-stamp': String(Date.now()), 'data-signature': sig },
@@ -105,13 +108,13 @@ export default async (req) => {
   if (!process.env.ADMIN_PASSWORD) return Response.json({ error: '伺服器未設定 ADMIN_PASSWORD' }, { status: 500 });
   const auth = await adminAuthResult(req);
   if (auth !== 'ok') return adminAuthResponse(auth);
-  const ready = !!(process.env.POSPAL_APP_ID && process.env.POSPAL_APP_KEY);
+  const ready = !!(PP_ID() && PP_KEY());
 
   if (req.method === 'GET') {
     return Response.json({ ready, host: HOST, attrs: attrMap() });
   }
   if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
-  if (!ready) return Response.json({ error: 'Netlify 還沒設定 POSPAL_APP_ID / POSPAL_APP_KEY' }, { status: 500 });
+  if (!ready) return Response.json({ error: 'Netlify 還沒設定銀豹金鑰（POSPAL_APPID／POSPAL_APPKEY）' }, { status: 500 });
 
   let body;
   try { body = await req.json(); } catch { return Response.json({ error: '資料格式錯誤' }, { status: 400 }); }

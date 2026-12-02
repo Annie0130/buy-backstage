@@ -11,11 +11,14 @@ import crypto from 'node:crypto';
 
 export const config = { schedule: '30 13 * * *' };
 
+// 兩種名稱都可以（Grok 設的是 POSPAL_APPID／POSPAL_APPKEY）
+const PP_ID = () => process.env.POSPAL_APP_ID || process.env.POSPAL_APPID;
+const PP_KEY = () => process.env.POSPAL_APP_KEY || process.env.POSPAL_APPKEY;
 const HOST = (process.env.POSPAL_HOST || 'https://area9-win.pospal.cn').replace(/\/+$/, '');
 
 async function pospal(path, payload) {
-  const body = JSON.stringify({ appId: process.env.POSPAL_APP_ID, ...payload });
-  const sig = crypto.createHash('md5').update(process.env.POSPAL_APP_KEY + body, 'utf8').digest('hex').toUpperCase();
+  const body = JSON.stringify({ appId: PP_ID(), ...payload });
+  const sig = crypto.createHash('md5').update(PP_KEY() + body, 'utf8').digest('hex').toUpperCase();
   const res = await fetch(`${HOST}/pospal-api2/openapi/v1/${path}`, {
     method: 'POST',
     headers: { 'User-Agent': 'openApi', 'Content-Type': 'application/json; charset=utf-8', 'time-stamp': String(Date.now()), 'data-signature': sig },
@@ -91,7 +94,7 @@ async function pushLine(text) {
   if (!res.ok) throw new Error(`LINE 傳送失敗 ${res.status}：${(await res.text()).slice(0, 200)}`);
 }
 
-const missingEnv = () => ['POSPAL_APP_ID', 'POSPAL_APP_KEY', 'WARRANTY_API_URL', 'WARRANTY_READ_KEY', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID'].filter((k) => !process.env[k]);
+const missingEnv = () => [['POSPAL_APP_ID', PP_ID()], ['POSPAL_APP_KEY', PP_KEY()], ...['WARRANTY_API_URL', 'WARRANTY_READ_KEY', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID'].map((k) => [k, process.env[k]])].filter(([, v]) => !v).map(([k]) => k);
 
 // 只由 Netlify 排程觸發（部署後的排程函式不能從網址呼叫，外人叫不動）
 export default async () => {
