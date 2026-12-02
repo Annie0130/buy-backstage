@@ -938,9 +938,9 @@ async function exportSelected(){
     // 快門數欄位
     const shutterField = [
       warrantyDisplay||'',
-      acc||'',
+      sheetShortAcc(acc)||'',
       shutterRaw||'',
-      fnNote||'',
+      sheetShortFn(fnNote)||'',
     ].filter(Boolean).join(' | ');
 
     rows.push({
@@ -1291,6 +1291,13 @@ function showCustomerHistory(phone, name){
 
 // 新舊程度跟功能備註對不起來時，照備註往下調（老闆規則：有問題就不能寫近無痕跡）
 // 備註寫外觀痕跡多／明顯／蒙皮脫落／裂痕… → 使用痕跡多；有其他瑕疵（入塵、發霉、刮傷…）→ 至少「些許使用痕跡」
+// 銀豹匯入用：文字要短（會印在 tag 上）
+// 「感光元件入塵/發霉（F18 有入塵)」有寫備註就只留備註「F18 有入塵」；收購扣款「(扣NT$…)」拿掉；「相機背帶（含扣環）」→「相機背帶」
+function sheetShortFn(t) {
+  return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
+    .replace(/[^、，,\n（(]+[（(]\s*([^()（）]+?)\s*[)）]/g, '$1').replace(/\s+(?=、|$)/g, '').trim();
+}
+function sheetShortAcc(t) { return String(t || '').replace(/\s*[（(]含扣環[)）]/g, ''); }
 function adjustCond(cond, fnNote) {
   const note = String(fnNote || '').split(/\n/).filter((l) => !/[：:]\s*全數正常$/.test(l.trim()) && l.trim() !== '全數正常').join(' ')
     .replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '');
