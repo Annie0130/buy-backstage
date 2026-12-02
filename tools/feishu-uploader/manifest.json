@@ -1,6 +1,6 @@
 {
- "version": "20261202-1018",
- "note": "賣掉自動下架：POS 結帳後，控制台開著就會自動到飛鼠下架",
+ "version": "20261202-1112",
+ "note": "鏡頭、CCD 相機不再出現「NCC 對照表沒有」的提醒",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "732882ef2ee244e406503cbdb9c5fc91cdc36d6c5df1ebb9fd16d57a423f7727"
+   "sha256": "e2483e681873cb540d0d301d8b5b817d933256ca755194646b43ad4531862469"
   },
   {
    "path": "使用說明.txt",

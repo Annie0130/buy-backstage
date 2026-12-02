@@ -1372,7 +1372,8 @@ async function fillShopeeRow(page, r, problems) {
       problems.push(`「蝦皮自訂價格」沒填成功，請手動填：${sp}`);
     }
   }
-  if (!lookupNcc(r['商品名稱']) && !isNoRadio(lookupNcc(r['商品名稱']))) problems.push(`NCC 字號對照表沒有「${r['商品名稱']}」，文案先不寫 NCC；查到後補進 NCC字號.csv，下次就會自動帶入`);
+  // NCC 只有相機（而且不是 CCD）才要；鏡頭、配件不用提醒
+  if (['mirrorless', 'dslr', 'compact'].includes(gearType(r)) && !/CCD/.test(r['Y2K'] || '') && !lookupNcc(r['商品名稱']) && !isNoRadio(lookupNcc(r['商品名稱']))) problems.push(`NCC 字號對照表沒有「${r['商品名稱']}」，文案先不寫 NCC；查到後補進 NCC字號.csv，下次就會自動帶入`);
 }
 
 // 有欄位填不進去時，把那幾個欄位附近的網頁原始碼存成「欄位診斷.txt」，傳給 Claude 看就知道怎麼修
