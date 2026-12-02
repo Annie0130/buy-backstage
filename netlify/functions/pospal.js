@@ -144,6 +144,22 @@ export default async (req) => {
 
   let body;
   try { body = await req.json(); } catch { return Response.json({ error: '資料格式錯誤' }, { status: 400 }); }
+  // 改價：用條碼找到銀豹商品，只改銷售價（2 次 API）
+  if (body && body.action === 'price') {
+    const barcode = String(body.barcode || '').trim(), price = num(body.sellPrice);
+    if (!barcode || !(price > 0)) return Response.json({ error: '缺條碼或售價' }, { status: 400 });
+    try {
+      const find = (bc) => call('productOpenApi/queryProductByBarcode', { barcode: bc }).catch((e) => { if (/次數用完/.test(e.message)) throw e; return null; });
+      let p = await find(barcode);
+      // 收購紀錄的序號開頭可能多了 0（051778 vs 銀豹 51778）：找不到就去掉開頭的 0 再找一次
+      if ((!p || !p.uid) && /^0+\d/.test(barcode)) p = await find(barcode.replace(/^0+/, ''));
+      if (!p || !p.uid) return Response.json({ ok: false, msg: `銀豹裡沒有條碼 ${barcode}` });
+      await call('productOpenApi/updateProductInfo', { productInfo: { uid: big(p.uid), sellPrice: price } });
+      return Response.json({ ok: true, old: Number(p.sellPrice) || 0 });
+    } catch (e) {
+      return Response.json({ ok: false, msg: e.message });
+    }
+  }
   const items = Array.isArray(body && body.items) ? body.items : [];
   if (!items.length || items.length > 10) return Response.json({ error: '一次要 1～10 件' }, { status: 400 });
 

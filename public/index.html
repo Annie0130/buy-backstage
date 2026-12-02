@@ -1019,7 +1019,8 @@ async function priceSave(inp, next) {
   const tr = inp.closest('tr'), msg = tr.querySelector('.pmsg');
   const v = String(inp.value).replace(/[^\d]/g, ''), num = v ? Number(v) : 0;
   const goNext = () => { if (!next) return; const all = [...document.querySelectorAll('#price-list input.pp')]; const k = all.indexOf(inp); if (all[k + 1]) { all[k + 1].focus(); all[k + 1].select(); } };
-  if (num === (Number(rec.fields['售價']) || 0)) { goNext(); return; }   // 沒改就不存
+  const oldNum = Number(rec.fields['售價']) || 0;
+  if (num === oldNum) { goNext(); return; }   // 沒改就不存
   inp.value = v;
   msg.textContent = '存檔中…'; msg.style.color = '#8a96a5';
   try {
@@ -1031,6 +1032,7 @@ async function priceSave(inp, next) {
     const cost = Number(rec.fields['收購總金額']) || 0;
     msg.textContent = num && cost && num <= cost ? '⚠️ 比成本低' : '✓ 已存'; msg.style.color = num && cost && num <= cost ? '#c0392b' : '#2b8a3e';
     priceCount(); goNext();
+    if (oldNum > 0 && num > 0) afterPriceChange('收購紀錄', rec, oldNum, num);   // 改價：同步銀豹、新卡排隊
   } catch (e) { msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
 }
 // 直接建進銀豹（Netlify 函式 pospal 代送；金鑰在 Netlify 環境變數）
@@ -2385,6 +2387,8 @@ async function saveCardToAirtable() {
   const accAll = [...checkedAlways, ...(accExtra ? [accExtra] : [])].join('、');
   fields['配件清單'] = accAll;
 
+  const recBefore = allRecords.find(r => r.id === currentCardRecordId);
+  const oldPriceC = Number(recBefore && recBefore.fields['售價']) || 0;
   try {
     const resp = await adminFetch(`?id=${currentCardRecordId}`, {
       method: 'PATCH',
@@ -2397,6 +2401,7 @@ async function saveCardToAirtable() {
       const errText = await resp.text();
       throw new Error(errText);
     }
+    if (recBefore && fields['售價']) { recBefore.fields['售價'] = fields['售價']; afterPriceChange('收購紀錄', recBefore, oldPriceC, fields['售價']); }
     btn.textContent = '💾 儲存到 Airtable';
     btn.disabled = false;
     status.style.color = '#2d6a4f';
@@ -2905,6 +2910,52 @@ const pqRow = (src, r) => src === '收購紀錄'
   : {'名稱': r.fields['名稱'] || '', '來源': 'POS庫存', '紀錄ID': r.id, '條碼': r.fields['條碼'] || ''};
 
 // 勾選的（收購＋POS）放進排隊；已經在排隊的不重複加
+// ─── 改價（不是第一次定價）：同步到銀豹、另一張表也改、新卡送去排隊 ───
+// src：'收購紀錄' 或 'POS庫存'；oldP 有值（>0）才算改價，第一次定價走「📤 送到銀豹」
+const snKey = (x) => String(x || '').trim().toUpperCase().replace(/^0+/, '');
+async function afterPriceChange(src, rec, oldP, newP) {
+  oldP = Number(oldP) || 0; newP = Number(newP) || 0;
+  if (!rec || !(oldP > 0) || !(newP > 0) || oldP === newP) return;
+  let sn = src === '收購紀錄' ? rec.fields['序號'] : rec.fields['條碼'];
+  if (src === '收購紀錄' && typeof posRecs !== 'undefined') { const pr = posRecs.find(r => snKey(r.fields['條碼']) === snKey(sn)); if (pr) sn = pr.fields['條碼']; }   // 用銀豹那邊的寫法
+  const name = src === '收購紀錄' ? rec.fields['器材一'] : rec.fields['名稱'];
+  const notes = [];
+  // 1) 銀豹
+  if (sn) {
+    try {
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'price', barcode: String(sn).trim(), sellPrice: newP})}, POSPAL_API);
+      const d = await res.json().catch(() => ({}));
+      notes.push(res.ok && d.ok ? '銀豹已改 ✓' : `⚠️ 銀豹沒改到（${d.msg || d.error || res.status}），請到銀豹手動改`);
+    } catch (e) { notes.push(`⚠️ 銀豹沒改到（${e.message}），請到銀豹手動改`); }
+  }
+  // 2) 另一張表的同一件也改價（印卡不管從哪邊印都是新價格）
+  try {
+    if (src === 'POS庫存') {
+      const other = allRecords.find(r => sn && snKey(r.fields['序號']) === snKey(sn));
+      if (other && Number(other.fields['售價']) !== newP) {
+        const res = await adminFetch('?id=' + other.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': newP}})});
+        if (res.ok) other.fields['售價'] = newP;
+      }
+    } else if (typeof posRecs !== 'undefined') {
+      const other = posRecs.find(r => sn && snKey(r.fields['條碼']) === snKey(sn));
+      if (other && Number(other.fields['售價']) !== newP) {
+        const res = await adminFetch('?id=' + other.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': newP}})}, POS_API);
+        if (res.ok) other.fields['售價'] = newP;
+      }
+    }
+  } catch (e) {}
+  // 3) 新卡送去排隊（本來就在排隊的不重複加）
+  try {
+    pqQueue = await pqRead('queue');
+    if (!pqQueue.some(q => q.fields['紀錄ID'] === rec.id)) {
+      await pqWrite([{fields: Object.assign(pqRow(src, rec), {'狀態': '排隊中', '加入時間': pqNow()})}]);
+      notes.push('新卡已排隊 🖨️');
+    } else notes.push('卡本來就在排隊');
+  } catch (e) { notes.push('⚠️ 沒加進印卡排隊：' + e.message); }
+  const msg = `💲 ${name || sn}：${oldP} → ${newP}\n` + notes.join('、');
+  if (notes.some(n => n.startsWith('⚠️'))) alert(msg); else showToast(msg.replace('\n', '　'));
+}
+
 async function addToQueue() {
   const recs = selectedIds().map(id => allRecords.find(x => x.id === id)).filter(Boolean);
   const pos = (typeof posRecs !== 'undefined') ? posRecs.filter(r => posChecked.has(r.id)) : [];
@@ -3450,6 +3501,7 @@ async function saveEdit(){
   });
   
   try{
+    var oldPriceE = Number((allRecords.find(r=>r.id===editingId)||{fields:{}}).fields['售價']) || 0;
     const res = await adminFetch(`?id=${editingId}`, {
       method: 'PATCH',
       headers: {
@@ -3465,6 +3517,7 @@ async function saveEdit(){
       closeEdit();
       filterRecords();
       showToast('✅ 儲存成功！');
+      if (idx >= 0 && '售價' in fields) afterPriceChange('收購紀錄', allRecords[idx], oldPriceE, fields['售價']);
     } else {
       const err = await res.json();
       alert('儲存失敗：'+JSON.stringify(err.error));
@@ -3790,6 +3843,7 @@ function posReadEdit() {
 }
 async function posSaveEdit() {
   const fields = posReadEdit();
+  const oldPriceP = Number((posRecs.find(x => x.id === posEditId) || {fields: {}}).fields['售價']) || 0;
   const res = await adminFetch('?id=' + posEditId, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields})}, POS_API);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { alert('儲存失敗：' + ((data.error && (data.error.message || data.error)) || res.status)); return; }
@@ -3797,6 +3851,7 @@ async function posSaveEdit() {
   document.getElementById('pos-edit').style.display = 'none';
   showToast('✅ 已儲存');
   renderPos();
+  if (r && '售價' in fields) afterPriceChange('POS庫存', r, oldPriceP, fields['售價']);
 }
 function posPreviewOne() {
   const r = posRecs.find(x => x.id === posEditId); if (!r) return;
