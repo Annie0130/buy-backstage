@@ -1623,7 +1623,28 @@ document.addEventListener('click', (ev) => {
   if (credit) openCreditModal(credit.getAttribute('data-phone') || '');
 });
 
-loadRecords();
+loadRecords().then(() => openFromLink()).catch(() => {});
+// 從儀表板（釘子戶）的「💲 改價」連過來：網址 #pos=序號&price=新價格 → 打開那件商品的編輯視窗，新價格先帶入
+async function openFromLink() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const sn = h.get('pos'); if (!sn) return;
+  const price = Number(h.get('price')) || 0;
+  history.replaceState(null, '', location.pathname + location.search);
+  try { if (!posLoaded) await loadPos(); } catch (e) {}
+  for (let t = 0; t < 50 && !(typeof posRecs !== 'undefined' && posRecs.length); t++) await new Promise(x => setTimeout(x, 200));   // 別的地方已經在載 POS 庫存時，等它載完
+  const fill = (el) => { if (!el) return; if (price) { el.value = price; el.style.outline = '3px solid #f0b429'; } el.focus(); el.select && el.select(); };
+  const pr = (typeof posRecs !== 'undefined' ? posRecs : []).find(r => snKey(r.fields['條碼']) === snKey(sn));
+  if (pr) {
+    switchTab('pos'); posOpenEdit(pr.id);
+    fill(document.getElementById('pos-f-' + POS_EDIT.findIndex(([k]) => k === '售價')));
+  } else {
+    const rec = allRecords.find(r => snKey(r.fields['序號']) === snKey(sn));
+    if (!rec) { alert(`收購後台找不到序號 ${sn}（POS 庫存和收購紀錄都沒有）`); return; }
+    openEdit(rec.id);
+    fill(document.getElementById('edit-售價'));
+  }
+  showToast(price ? `💲 新價格 ${price} 已帶入，確認後按儲存（會同步銀豹、新卡排隊）` : '💲 改好售價按儲存（會同步銀豹、新卡排隊）');
+}
 // 背景先載 POS 庫存：上架飛鼠清單的數字才會包含 POS 標記的
 setTimeout(() => { try { if (!posLoaded) loadPos().then(() => { try { updateListingBtn(); } catch (e) {} }); } catch (e) {} }, 1500);
 </script>
