@@ -67,7 +67,7 @@ async function recentWarranties(days) {
   return list.map((w) => ({
     serial: String(pick(w, ['序號', 'serial', 'serialNumber', 'sn', 'barcode'])),
     name: String(pick(w, ['商品名稱', 'product', 'productName', 'name', 'model'])),
-    date: String(pick(w, ['開立日期', 'issuedAt', 'date', 'createdAt', 'tradeDate'])).slice(0, 10),
+    date: String(pick(w, ['開立日期', 'issuedDate', 'issuedAt', 'date', 'createdAt', 'tradeDate'])).slice(0, 10),
     void: !!pick(w, ['是否作廢', 'void', 'voided', 'isVoid', 'cancelled']),
   })).filter((w) => w.serial && !w.void);
 }
