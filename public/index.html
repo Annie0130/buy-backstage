@@ -3196,7 +3196,21 @@ async function afterPriceChange(src, rec, oldP, newP) {
       const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'飛鼠狀態': next}})}, api);
       if (res.ok) { r.fields['飛鼠狀態'] = next; marked = true; }
     }
+    // 飛鼠狀態沒寫「已上架」（以前手動上架、或沒記到的）：直接到官網查，有在賣就一樣標待改價
+    if (!marked && sn && !both.some(([r]) => /已下架|待下架/.test(String(r.fields['飛鼠狀態'] || '')))) {
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serials: [String(sn).trim()]})}, '/.netlify/functions/storefront-check');
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.live && d.live[String(sn).trim()] === true) {
+        for (const [r, api] of both) {
+          const st = String(r.fields['飛鼠狀態'] || '').replace(/\s*｜💲待改價.*$/, '');
+          const next = (/已上架/.test(st) ? st : `飛鼠已上架（官網查到）${st ? ' ' + st : ''}`) + `｜💲待改價 ${newP}`;
+          const res2 = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'飛鼠狀態': next}})}, api);
+          if (res2.ok) { r.fields['飛鼠狀態'] = next; marked = true; }
+        }
+      }
+    }
     if (marked) notes.push('飛鼠、蝦皮價格會由控制台自動改');
+    else if (sn) notes.push('官網沒有這件（沒上架），飛鼠不用改');
   } catch (e) {}
   // 4) 新卡送去排隊（本來就在排隊的不重複加）
   try {
