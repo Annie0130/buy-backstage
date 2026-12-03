@@ -1822,11 +1822,13 @@ async function openFromLink() {
   const fill = (el) => { if (!el) return; if (price) { el.value = price; el.style.outline = '3px solid #f0b429'; } el.focus(); el.select && el.select(); };
   const pr = (typeof posRecs !== 'undefined' ? posRecs : []).find(r => snKey(r.fields['條碼']) === snKey(sn));
   if (pr) {
+    repriceIntent = pr.id;
     switchTab('pos'); posOpenEdit(pr.id);
     fill(document.getElementById('pos-f-' + POS_EDIT.findIndex(([k]) => k === '售價')));
   } else {
     const rec = allRecords.find(r => snKey(r.fields['序號']) === snKey(sn));
     if (!rec) { alert(`收購後台找不到序號 ${sn}（POS 庫存和收購紀錄都沒有）`); return; }
+    repriceIntent = rec.id;
     openEdit(rec.id);
     fill(document.getElementById('edit-售價'));
   }
@@ -3121,9 +3123,12 @@ const pqRow = (src, r) => src === '收購紀錄'
 // ─── 改價（不是第一次定價）：同步到銀豹、另一張表也改、新卡送去排隊 ───
 // src：'收購紀錄' 或 'POS庫存'；oldP 有值（>0）才算改價，第一次定價走「📤 送到銀豹」
 const snKey = (x) => String(x || '').trim().toUpperCase().replace(/^0+/, '');
+let repriceIntent = null;   // 從儀表板「💲 改價」連過來的那一筆：存檔一定當改價處理
 async function afterPriceChange(src, rec, oldP, newP) {
   oldP = Number(oldP) || 0; newP = Number(newP) || 0;
-  if (!rec || !(oldP > 0) || !(newP > 0) || oldP === newP) return;
+  const force = !!(rec && repriceIntent && repriceIntent === rec.id);
+  if (force) repriceIntent = null;
+  if (!rec || !(newP > 0) || (!force && (!(oldP > 0) || oldP === newP))) return;
   let sn = src === '收購紀錄' ? rec.fields['序號'] : rec.fields['條碼'];
   if (src === '收購紀錄' && typeof posRecs !== 'undefined') { const pr = posRecs.find(r => snKey(r.fields['條碼']) === snKey(sn)); if (pr) sn = pr.fields['條碼']; }   // 用銀豹那邊的寫法
   const name = src === '收購紀錄' ? rec.fields['器材一'] : rec.fields['名稱'];
@@ -3160,7 +3165,7 @@ async function afterPriceChange(src, rec, oldP, newP) {
       notes.push('新卡已排隊 🖨️');
     } else notes.push('卡本來就在排隊');
   } catch (e) { notes.push('⚠️ 沒加進印卡排隊：' + e.message); }
-  const msg = `💲 ${name || sn}：${oldP} → ${newP}\n` + notes.join('、');
+  const msg = `💲 ${name || sn}：${oldP || '（原本沒有售價）'} → ${newP}\n` + notes.join('、');
   if (notes.some(n => n.startsWith('⚠️'))) alert(msg); else showToast(msg.replace('\n', '　'));
 }
 
