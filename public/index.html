@@ -710,6 +710,9 @@ function globalIdx(record){
   return idx >= 0 ? idx+1 : '—';
 }
 
+// 📊 查行情：打開儀表板「報價」頁，直接查這個型號過去賣多少、幾天賣掉、建議收購價
+const DASHBOARD_URL = 'https://po-ssystem-kappa.vercel.app';
+const quoteLink = (name) => name ? ` <a href="${DASHBOARD_URL}/quote?q=${encodeURIComponent(String(name).split('+')[0].trim())}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="看同型號過去的成交價、賣出天數、建議收購價" style="font-size:11px;font-weight:600;color:#1971c2;text-decoration:none;white-space:nowrap">📊 行情</a>` : '';
 function renderRecords(records) {
   const list = document.getElementById('record-list');
   if (!records.length) {
@@ -754,7 +757,7 @@ function renderRecords(records) {
         <div class="record-avatar">${esc(initial)}</div>
         <div class="record-info">
           <div class="record-name"><span style="color:var(--gray-400);font-size:12px;margin-right:6px">#${globalIdx(r)}</span><span data-customer-history data-phone="${esc(phone)}" data-name="${esc(name)}" style="cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(name)}</span> ${payBadge} ${creditBadge(r)}</div>
-          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}</div>
+          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}${quoteLink(f['器材一'])}</div>
           <div class="record-meta" style="color:var(--gray-400);font-size:11px">${r.fields['序號']?'序號：'+esc(r.fields['序號']):''}${feishuBadge(r.fields, r.id)}${r.fields['進貨管道']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#ebfbee;color:#2b8a3e;font-weight:700">📦 ${esc(r.fields['進貨管道'])}</span>`:''}${r.fields['CCD／Y2K']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#f3e8ff;color:#7c3aed;font-weight:700">${String(r.fields['CCD／Y2K']).startsWith('CCD')?'📼':'✨'} ${esc(r.fields['CCD／Y2K'])}</span>`:''}</div>
         </div>
         <div class="record-right" style="display:flex;align-items:center;gap:10px">
@@ -1002,7 +1005,7 @@ function renderPricing() {
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
         <td><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
         <td style="white-space:nowrap;color:#6b6b63">${esc(String(f['交易日期'] || '').slice(5))}</td>
-        <td>${esc(f['器材一'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}</td>
+        <td>${esc(f['器材一'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td style="color:#6b6b63">${esc(f['序號'] || '')}</td>
         <td style="white-space:nowrap">${money(f['收購總金額'])}</td>
         <td><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價"
@@ -3789,7 +3792,7 @@ function renderPos() {
     <tr style="text-align:left;color:#8a96a5;font-size:11px"><th></th><th>名稱</th><th>條碼</th><th style="text-align:right">售價</th><th>新舊</th><th>狀況說明</th><th>店保</th><th>介紹</th><th>印卡</th><th></th></tr>
     ${vis.map(r => { const f = r.fields; return `<tr style="border-top:1px solid #f0f0ec;${f['狀態'] === '已售出' ? 'color:#aaa' : ''}">
       <td style="padding:6px 4px"><input type="checkbox" ${posChecked.has(r.id) ? 'checked' : ''} onchange="posToggle('${r.id}',this.checked)"></td>
-      <td>${f['上架飛鼠'] ? '<span title="已標記上架飛鼠" style="background:#f59f00;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">🛒上架</span> ' : ''}${f['飛鼠狀態'] ? `<span style="color:#2b8a3e;font-size:10px">${posEsc(f['飛鼠狀態'])}</span> ` : ''}${f['寄賣'] ? '<span style="background:#654B3D;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">寄賣</span> ' : ''}${(() => { const t = retroType({name: f['名稱'], ccd: f['CCD／Y2K']}); return t ? `<span style="background:#5a3d8a;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">${t.replace(' 相機', '').replace(' 復古', '')}</span> ` : ''; })()}${posEsc(f['名稱'])}${f['選單語言'] ? ` <span style="background:#eef2ff;color:#3949ab;border-radius:3px;padding:0 4px;font-size:10px">${posEsc(f['選單語言'])}</span>` : ''}</td>
+      <td>${f['上架飛鼠'] ? '<span title="已標記上架飛鼠" style="background:#f59f00;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">🛒上架</span> ' : ''}${f['飛鼠狀態'] ? `<span style="color:#2b8a3e;font-size:10px">${posEsc(f['飛鼠狀態'])}</span> ` : ''}${f['寄賣'] ? '<span style="background:#654B3D;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">寄賣</span> ' : ''}${(() => { const t = retroType({name: f['名稱'], ccd: f['CCD／Y2K']}); return t ? `<span style="background:#5a3d8a;color:#fff;border-radius:3px;padding:0 4px;font-size:10px">${t.replace(' 相機', '').replace(' 復古', '')}</span> ` : ''; })()}${posEsc(f['名稱'])}${f['選單語言'] ? ` <span style="background:#eef2ff;color:#3949ab;border-radius:3px;padding:0 4px;font-size:10px">${posEsc(f['選單語言'])}</span>` : ''}${quoteLink(f['名稱'])}</td>
       <td style="font-family:monospace;color:#6b6b63">${posEsc(f['條碼'])}</td>
       <td style="text-align:right">${f['售價'] ? Number(f['售價']).toLocaleString() : '—'}</td>
       <td style="color:${condColor[f['新舊程度']] || '#888'};white-space:nowrap">${posEsc(f['新舊程度'] || '—')}</td>
