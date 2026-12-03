@@ -284,6 +284,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
       <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
+      <button onclick="lineTest()" style="padding:5px 10px;background:#fff;border:1px solid #06c755;color:#06893a;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="傳一則測試訊息到店裡 LINE 群組">📨 測試 LINE 群組</button>
     </div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
     <div style="overflow-x:auto"><table id="price-list" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
@@ -981,6 +982,14 @@ function pricingRows() {
     if (mode === '30') return d >= since;
     return true;
   }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
+}
+async function lineTest() {
+  try {
+    const res = await adminFetch('', {method: 'POST'}, '/.netlify/functions/line-test');
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || res.status);
+    alert('✅ 已傳出測試訊息，請到店裡 LINE 群組確認有沒有收到');
+  } catch (e) { alert('❌ LINE 測試失敗：' + e.message); }
 }
 let pospalChecked = false;
 async function checkPospalStatus() {
