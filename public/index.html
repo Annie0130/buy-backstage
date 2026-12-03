@@ -3997,18 +3997,21 @@ async function posImportRows(rows, label, canMarkSold) {
     const inFile = new Set(items.map(it => it.base['條碼']));
     const ops = [];
     let nNew = 0, nUpd = 0, nSold = 0;
+    const priceChanged = [];   // 在銀豹直接改價的：同步完要改收購紀錄、新卡排隊
     for (const it of items) {
       const old = bySn.get(it.base['條碼']);
       if (!old) { ops.push({fields: Object.assign({}, it.base, it.parsed)}); nNew++; continue; }
       // 已經在專區的：POS 備註有變（或之前沒拆過）才重新拆；你手動改過的其他欄位不動
       const reparse = (old.fields['POS備註'] || '') !== it.base['POS備註'] || !old.fields['新舊程度'];
       ops.push({id: old.id, fields: Object.assign({}, it.base, reparse ? it.parsed : {})}); nUpd++;
+      const op = Number(old.fields['售價']) || 0, np = Number(it.base['售價']) || 0;
+      if (op > 0 && np > 0 && op !== np) priceChanged.push({rec: old, oldP: op, newP: np});
     }
     if (canMarkSold) for (const r of posRecs) {
       if ((r.fields['狀態'] || '在庫') === '在庫' && !inFile.has(String(r.fields['條碼'] || '').trim())) { ops.push({id: r.id, fields: {'狀態': '已售出'}}); nSold++; }
     }
     posProg('');
-    if (!confirm(`${label}有庫存的 ${items.length} 件：\n・新增 ${nNew} 件\n・更新 ${nUpd} 件（售價、備註等）\n${canMarkSold ? `・專區裡有、但${label}沒有的 ${nSold} 件會標成「已售出」` : '・這次沒有讀完全部商品，不會標「已售出」'}\n\n要開始寫入嗎？`)) return;
+    if (!confirm(`${label}有庫存的 ${items.length} 件：\n・新增 ${nNew} 件\n・更新 ${nUpd} 件（售價、備註等）${priceChanged.length ? `，其中 ${priceChanged.length} 件售價有變（收購紀錄會跟著改、新卡送去排隊）` : ''}\n${canMarkSold ? `・專區裡有、但${label}沒有的 ${nSold} 件會標成「已售出」` : '・這次沒有讀完全部商品，不會標「已售出」'}\n\n要開始寫入嗎？`)) return;
     posBusy = true;
     let ok = 0;
     for (let i = 0; i < ops.length; i += 10) {
@@ -4023,10 +4026,29 @@ async function posImportRows(rows, label, canMarkSold) {
     }
     posProg(`✅ ${label}同步完成：新增 ${nNew}、更新 ${nUpd}、標已售出 ${nSold}`);
     await loadPos();
+    if (priceChanged.length) await posPriceChangedFromPos(priceChanged);
   } catch (e) {
     posProg('');
     alert('寫入失敗：' + e.message + '\n已經寫進去的不會重複，修正後再做一次即可。');
   } finally { posBusy = false; }
+}
+
+// 在銀豹直接改價、同步進來的：收購紀錄同序號也改價，新卡送去排隊（不用再改回銀豹）
+async function posPriceChangedFromPos(list) {
+  let acq = 0, queued = 0;
+  try { pqQueue = await pqRead('queue'); } catch (e) {}
+  const inQ = new Set((pqQueue || []).map(q => q.fields['紀錄ID']));
+  const rows = [];
+  for (const {rec, newP} of list) {
+    const r = posRecs.find(x => x.id === rec.id) || rec;
+    const other = allRecords.find(x => snKey(x.fields['序號']) === snKey(r.fields['條碼']));
+    if (other && Number(other.fields['售價']) !== newP) {
+      try { const res = await adminFetch('?id=' + other.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'售價': newP}})}); if (res.ok) { other.fields['售價'] = newP; acq++; } } catch (e) {}
+    }
+    if (!inQ.has(r.id)) { rows.push({fields: Object.assign(pqRow('POS庫存', r), {'狀態': '排隊中', '加入時間': pqNow()})}); inQ.add(r.id); }
+  }
+  try { if (rows.length) { await pqWrite(rows); queued = rows.length; } } catch (e) { alert('售價有變的新卡沒加進排隊：' + e.message); }
+  alert(`💲 銀豹有 ${list.length} 件改過價：\n${list.slice(0, 8).map(x => `${x.rec.fields['名稱']}：${x.oldP} → ${x.newP}`).join('\n')}${list.length > 8 ? '\n…' : ''}\n\n收購紀錄跟著改 ${acq} 件、新卡排隊 ${queued} 張。`);
 }
 
 // 從銀豹 API 讀在庫商品（只讀不寫銀豹），轉成跟 POS 匯出 Excel 一樣的欄位，再走同一套寫入流程
