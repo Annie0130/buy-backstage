@@ -286,6 +286,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
       <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
       <span class="api-usage" style="font-size:12px;cursor:pointer" onclick="pospalUsage()" title="點一下更新"></span>
+      <button onclick="dailyCheckTest()" style="padding:5px 10px;background:#fff;border:1px solid #1971c2;color:#1971c2;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="馬上比對一次：今天＋昨天開的保固書，POS 有沒有結帳（不傳 LINE，用約 2 次銀豹 API）">🧪 測試每日核對</button>
       <button onclick="lineTest()" style="padding:5px 10px;background:#fff;border:1px solid #06c755;color:#06893a;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="傳一則測試訊息到店裡 LINE 群組">📨 測試 LINE 群組</button>
     </div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
@@ -1116,6 +1117,17 @@ function pricingRows() {
     if (mode === '30') return d >= since;
     return true;
   }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
+}
+async function dailyCheckTest() {
+  try {
+    showToast('比對中…');
+    const res = await adminFetch('', {method: 'POST'}, '/.netlify/functions/daily-check-test');
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || res.status);
+    alert(d.missing.length
+      ? `比對了 ${d.checked} 張保固書（今天＋昨天），有 ${d.missing.length} 件 POS 沒結帳。\n每晚 21:30 群組會收到這則：\n\n${d.text}`
+      : `✅ 比對了 ${d.checked} 張保固書（今天＋昨天），全部都有在 POS 結帳。\n（每晚 21:30 自動比對；全部對得上就不傳 LINE）`);
+  } catch (e) { alert('❌ 每日核對測試失敗：' + e.message); }
 }
 async function lineTest() {
   try {
