@@ -89,7 +89,7 @@ async function pushLine(text) {
   const res = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.LINE_CHANNEL_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: process.env.LINE_GROUP_ID, messages: [{ type: 'text', text: text.slice(0, 4900) }] }),
+    body: JSON.stringify({ to: lineGroupId(), messages: [{ type: 'text', text: text.slice(0, 4900) }] }),
   });
   if (!res.ok) throw new Error(`LINE 傳送失敗 ${res.status}：${(await res.text()).slice(0, 200)}`);
 }
@@ -97,6 +97,8 @@ async function pushLine(text) {
 const missingEnv = () => [['POSPAL_APP_ID', PP_ID()], ['POSPAL_APP_KEY', PP_KEY()], ...['WARRANTY_API_URL', 'WARRANTY_READ_KEY', 'LINE_CHANNEL_TOKEN', 'LINE_GROUP_ID'].map((k) => [k, process.env[k]])].filter(([, v]) => !v).map(([k]) => k);
 
 // 只由 Netlify 排程觸發（部署後的排程函式不能從網址呼叫，外人叫不動）
+// 群組 ID 是 C（或多人聊天 R）開頭加 32 碼：從設定值裡抓出來，多貼了空白、換行、「這個群組的 ID：」都沒關係
+const lineGroupId = () => ((String(process.env.LINE_GROUP_ID || '').match(/[CR][0-9a-f]{32}/i) || [])[0] || '');
 export default async () => {
   const days = 2;   // 今天＋昨天（晚上才補結帳的也對得到）
   const lack = missingEnv();
