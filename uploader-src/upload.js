@@ -236,12 +236,14 @@ async function readAirtable(formulaOverride) {
   } while (offset);
   const rows = records.map((rec, i) => Object.assign(airtableToRow(rec.fields, `AT#${i + 1}`), { _id: rec.id, _fsStatus: String(rec.fields['飛鼠狀態'] || '') }));
   // POS 庫存標記上架飛鼠的：一起處理（同一個序號收購紀錄也有的，以收購紀錄為準）
-  const pos = await readPosForListing(formulaOverride, token).catch((e) => { console.log('   ℹ️ POS 庫存讀不到（' + e.message + '），這次只處理收購紀錄'); return []; });
+  POS_READ_ERR = '';
+  const pos = await readPosForListing(formulaOverride, token).catch((e) => { POS_READ_ERR = e.message; console.log('   ℹ️ POS 庫存讀不到（' + e.message + '），這次只處理收購紀錄'); return []; });
   const have = new Set(rows.map((r) => String(r['條碼']).replace(/^0+/, '')));
   noteRelist(rows); noteRelist(pos);
   return rows.concat(pos.filter((r) => !have.has(String(r['條碼']).replace(/^0+/, ''))));
 }
 
+let POS_READ_ERR = '';
 // ---------- POS 庫存（後台「📦 POS 庫存」）----------
 const POS_IDS = new Set();
 function posToFields(p) {
@@ -2023,6 +2025,7 @@ async function rowsBySerials(serials) {
   return serials.map((sn) => found.find((r) => r['條碼'] === sn) || { 商品名稱: `（Airtable 找不到序號 ${sn}）`, 條碼: sn, _missing: true });
 }
 
+let SKIPPED = [];      // 有標記上架、但這次沒列進拍照順序的（和原因）
 let HAVE_PHOTOS = []; // 已經有分好照片、不用再拍的（拍照順序會另外列出來）
 async function photoOrderRows() {
   // 先排「補照片清單」裡的已上架商品，再排收購後台標記、還沒上架的新商品
@@ -2032,17 +2035,21 @@ async function photoOrderRows() {
   const rows = await readAirtable();
   const st = lastFeishuStatus();
   HAVE_PHOTOS = rows.filter((r) => r['條碼'] && !list.includes(r['條碼']) && productPhotos(r['條碼']).length && !/已上架/.test(r._fsStatus || ''));
+  SKIPPED = [];
   const cand = rows.filter((r) => !list.includes(r['條碼'])).filter((r) => {
-    if (!r['條碼'] || productPhotos(r['條碼']).length) return false;  // 已經有分好的照片就不用再拍
-    if (/已上架/.test(r._fsStatus || '')) return false;               // 收購後台顯示已上架
+    const skip = (why) => { SKIPPED.push(`${r['商品名稱']}　序號 ${r['條碼'] || '（沒有序號）'}：${why}`); return false; };
+    if (!r['條碼']) return skip('沒有序號');
+    if (productPhotos(r['條碼']).length) return false;                // 已經有分好的照片就不用再拍（另外列在 📁）
+    if (/已上架/.test(r._fsStatus || '')) return skip(`後台飛鼠狀態寫「${r._fsStatus}」`);
     const s = st.get(keyOf(r)) || '';
-    return !s.startsWith('成功') || s.includes('草稿');                // 還沒上架、或是草稿
+    if (s.startsWith('成功') && !s.includes('草稿')) return skip(`這台電腦的上架紀錄寫「${s}」`);
+    return true;
   });
   // 再到官網確認：已經上架的（例如在飛鼠手動按了發佈）就不列，並補記紀錄
   const out = [];
   const sf = await storefrontMany(cand.map((r) => r['條碼']));
   for (const r of cand) {
-    if (sf.get(r['條碼'])) { log(r, '成功（已建立）', '官網已有，補記紀錄'); setFeishuStatus(r['條碼'], '飛鼠已上架', r._id); continue; }
+    if (sf.get(r['條碼'])) { SKIPPED.push(`${r['商品名稱']}　序號 ${r['條碼']}：官網已經有這件`); log(r, '成功（已建立）', '官網已有，補記紀錄'); setFeishuStatus(r['條碼'], '飛鼠已上架', r._id); continue; }
     r._isDraft = (st.get(keyOf(r)) || '').includes('草稿') || /草稿/.test(r._fsStatus || '');
     out.push(r);
   }
@@ -2063,6 +2070,12 @@ async function photosOrderMain() {
     lines.push('', `📁 這 ${HAVE_PHOTOS.length} 件已經有分好的照片，不用拍（按「一鍵上架」會直接用這些照片上架）：`);
     HAVE_PHOTOS.forEach((r) => lines.push(`   ・${r['商品名稱']}　序號 ${r['條碼']}（${productPhotos(r['條碼']).length} 張）`));
     lines.push('   （想重拍的話，把「系統\\商品照片\\序號」那個資料夾刪掉，它就會回到拍照順序裡）', '');
+  }
+  if (POS_READ_ERR) lines.push('', `⚠️ POS 庫存讀不到（${POS_READ_ERR}），POS 標記上架的商品這次沒有列出來（多半是 airtable-token.txt 的金鑰沒有 POS 庫存那個 base 的權限）`);
+  if (SKIPPED.length) {
+    lines.push('', `ℹ️ 這 ${SKIPPED.length} 件有標記上架，但沒有列進來：`);
+    SKIPPED.forEach((t) => lines.push('   ・' + t));
+    lines.push('   （以前上架過、現在官網沒有的：在後台重新按「🛒 標記上架飛鼠」，或把序號打進「補照片清單.txt」）', '');
   }
   if (!rows.length) {
     lines.push('（目前沒有要拍的商品）');
