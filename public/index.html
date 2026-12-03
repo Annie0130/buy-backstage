@@ -3157,7 +3157,22 @@ async function afterPriceChange(src, rec, oldP, newP) {
       }
     }
   } catch (e) {}
-  // 3) 新卡送去排隊（本來就在排隊的不重複加）
+  // 3) 飛鼠有上架的：狀態後面加「｜💲待改價 新價格」，控制台會自動到飛鼠改售價（飛鼠再推到蝦皮）
+  try {
+    const both = [[rec, src === 'POS庫存' ? POS_API : undefined]];
+    if (src === 'POS庫存') { const o = allRecords.find(r => sn && snKey(r.fields['序號']) === snKey(sn)); if (o) both.push([o, undefined]); }
+    else if (typeof posRecs !== 'undefined') { const o = posRecs.find(r => sn && snKey(r.fields['條碼']) === snKey(sn)); if (o) both.push([o, POS_API]); }
+    let marked = false;
+    for (const [r, api] of both) {
+      const st = String(r.fields['飛鼠狀態'] || '');
+      if (!/已上架/.test(st) || /已下架|待下架/.test(st)) continue;
+      const next = st.replace(/\s*｜💲待改價.*$/, '') + `｜💲待改價 ${newP}`;
+      const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'飛鼠狀態': next}})}, api);
+      if (res.ok) { r.fields['飛鼠狀態'] = next; marked = true; }
+    }
+    if (marked) notes.push('飛鼠、蝦皮價格會由控制台自動改');
+  } catch (e) {}
+  // 4) 新卡送去排隊（本來就在排隊的不重複加）
   try {
     pqQueue = await pqRead('queue');
     if (!pqQueue.some(q => q.fields['紀錄ID'] === rec.id)) {

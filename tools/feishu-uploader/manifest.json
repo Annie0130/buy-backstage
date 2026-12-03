@@ -1,6 +1,6 @@
 {
- "version": "20261203-1314",
- "note": "自動下架照飛鼠實際選單：「··· 操作」→「批次「下架」所有平台」",
+ "version": "20261203-1319",
+ "note": "後台改價後，控制台自動到飛鼠改售價（蝦皮跟著推）",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -25,7 +25,7 @@
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "945bf18bacdd253aea210e5a0a944d121060653a7eae154571c39e66a21cb987"
+   "sha256": "efe18e88353a2320c73c3f41f0380a8d5a512824ade79417e24349f5179a80ef"
   },
   {
    "path": "shopee-minqty.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "13570d95283830c0fdcb1160ba91dc3fb87d73bf08d406076ad492ba290653bd"
+   "sha256": "1b66ce720185e7bce6df978be68ac7ce8e2c54efa6bf001354b5e12e7901126e"
   },
   {
    "path": "使用說明.txt",

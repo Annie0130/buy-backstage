@@ -83,17 +83,19 @@ async function notifyDelistFailures() {
   if (!lineReady()) return 0;
   const lines = [], done = [];
   for (const t of [ACQ, POS]) {
-    const q = new URLSearchParams({ filterByFormula: 'AND(FIND("下架失敗",{飛鼠狀態}),NOT(FIND("已通知",{飛鼠狀態})))', pageSize: '50' });
+    const q = new URLSearchParams({ filterByFormula: 'AND(OR(FIND("下架失敗",{飛鼠狀態}),FIND("改價失敗",{飛鼠狀態})),NOT(FIND("已通知",{飛鼠狀態})))', pageSize: '50' });
     for (const f of [t.sn, '飛鼠狀態', ...(t === POS ? ['名稱'] : ['器材一'])]) q.append('fields[]', f);
     const { records = [] } = await airtable(t, 'GET', '?' + q);
     for (const r of records) {
-      const sn = r.fields[t.sn], why = (String(r.fields['飛鼠狀態']).match(/下架失敗：(.*?)(\s\d{4}\/\d{1,2}\/\d{1,2}|$)/) || [])[1] || '';
-      if (!lines.some((l) => l.sn === nz(sn))) lines.push({ sn: nz(sn), text: `・${r.fields['器材一'] || r.fields['名稱'] || ''}（${sn}）${why ? '：' + why.trim() : ''}` });
+      const st = String(r.fields['飛鼠狀態']), isPrice = /改價失敗/.test(st);
+      const sn = r.fields[t.sn], why = (st.match(/(?:下架|改價)失敗：(.*?)(\s\d{4}\/\d{1,2}\/\d{1,2}|$)/) || [])[1] || '';
+      const want = (st.match(/💲待改價\s*(\d+)/) || [])[1];
+      if (!lines.some((l) => l.sn === nz(sn))) lines.push({ sn: nz(sn), text: `・${isPrice ? `【改價${want ? ' → ' + want : ''}】` : '【下架】'}${r.fields['器材一'] || r.fields['名稱'] || ''}（${sn}）${why ? '：' + why.trim() : ''}` });
       done.push([t, r.id, r.fields['飛鼠狀態']]);
     }
   }
   if (!lines.length) return 0;
-  await pushLine(`⚠️ 林相攝影 自動下架失敗\n這幾件 POS 已經賣掉，但飛鼠沒有下架成功：\n${lines.map((l) => l.text).join('\n')}\n控制台會每 30 分鐘再試；急的話請到飛鼠手動下架。`);
+  await pushLine(`⚠️ 林相攝影 飛鼠自動處理失敗\n${lines.map((l) => l.text).join('\n')}\n（下架：POS 已經賣掉但飛鼠沒下架；改價：後台改了價但飛鼠沒改到）\n控制台會每 30 分鐘再試；急的話請到飛鼠手動處理。`);
   for (const [t, id, st] of done) await airtable(t, 'PATCH', '', { records: [{ id, fields: { 飛鼠狀態: `${st}（已通知）` } }], typecast: true }).catch(() => {});
   return lines.length;
 }

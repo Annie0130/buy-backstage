@@ -3572,6 +3572,114 @@ async function delistMain(serials) {
   if (bad.length) { console.log('請手動到飛鼠下架：'); bad.forEach((sn) => console.log(`  ・${nameOf(sn)}　序號 ${sn}`)); }
 }
 
+// =================== 後台改價 → 自動到飛鼠改售價（node upload.js reprice --auto）===================
+// 後台改價時，飛鼠有上架的會在飛鼠狀態後面加「｜💲待改價 新價格」。這裡打開飛鼠那件，改售價、定價、蝦皮自訂價格，
+// 按更新（飛鼠會推到蝦皮），到官網確認價格變了才把記號拿掉。失敗的記「⚠️改價失敗」，網站會傳 LINE 通知一次。
+async function storefrontPriceOf(sn) {
+  for (const s of [...new Set([sn, String(sn).replace(/^0+(?=\d)/, '')])]) {
+    try {
+      const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x?t=${Date.now()}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (!html.includes(`【${s}】`)) continue;
+      const m = html.match(/og:price:amount"\s+content="(\d+(?:\.\d+)?)"/) || html.match(/"price":\s*(\d+(?:\.\d+)?)/);
+      if (m) return Number(m[1]);
+    } catch (e) {}
+  }
+  return null;
+}
+// 兩張表同序號：把「｜💲待改價…」拿掉（done），或在後面加「⚠️改價失敗：原因」（只加一次）
+async function repriceMarkBoth(serial, failReason) {
+  const token = atToken(); if (!token || AT_WRITE_OFF) return;
+  const { baseId, tableId, posBaseId, posTableId } = CONFIG.airtable;
+  const k = String(serial).trim().toUpperCase().replace(/^0+/, '').replace(/'/g, '');
+  for (const [b, t, f] of [[baseId, tableId, '序號'], [posBaseId, posTableId, '條碼']]) {
+    if (!b || !t) continue;
+    try {
+      const qs = new URLSearchParams({ filterByFormula: `REGEX_REPLACE(UPPER(TRIM({${f}}&'')),'^0+','')='${k}'`, maxRecords: '5' });
+      qs.append('fields[]', '飛鼠狀態');
+      const res = await fetchRetry(`https://api.airtable.com/v0/${b}/${t}?${qs}`, { headers: { Authorization: `Bearer ${token}` } }, 3);
+      const recs = res.ok ? (await res.json()).records : [];
+      const upd = [];
+      for (const r of recs) {
+        const st = String(r.fields['飛鼠狀態'] || '');
+        if (!/💲待改價/.test(st)) continue;
+        let next;
+        if (!failReason) next = st.replace(/\s*｜💲待改價.*$/, '');
+        else if (/改價失敗/.test(st)) continue;   // 已經記過，不重複（網站才不會一直傳 LINE）
+        else next = `${st} ⚠️改價失敗：${String(failReason).slice(0, 50)}`;
+        upd.push({ id: r.id, fields: { 飛鼠狀態: next } });
+      }
+      if (upd.length) await fetchRetry(`https://api.airtable.com/v0/${b}/${t}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ records: upd, typecast: true }) }, 3);
+    } catch (e) {}
+  }
+}
+async function repriceMain() {
+  const rows = await readAirtable('FIND("待改價",{飛鼠狀態})').catch((e) => { console.log('讀不到待改價清單：' + e.message); return []; });
+  const todo = [], seen = new Set();
+  for (const r of rows) {
+    const sn = String(r['條碼'] || '').trim(), m = String(r._fsStatus || '').match(/💲待改價\s*(\d+)/);
+    if (!sn || !m || seen.has(sn.replace(/^0+/, ''))) continue;
+    seen.add(sn.replace(/^0+/, ''));
+    todo.push({ sn, name: r['商品名稱'] || '', price: Number(m[1]) });
+  }
+  if (!todo.length) { console.log(`（${new Date().toLocaleTimeString('zh-TW')} 自動檢查：沒有待改價的商品）`); return; }
+  // 官網已經是新價格的，直接拿掉記號
+  const left = [];
+  for (const x of todo) {
+    const now = await storefrontPriceOf(x.sn);
+    if (now === x.price) { console.log(`✅ ${x.name}（${x.sn}）官網已經是 ${x.price}，不用改`); await repriceMarkBoth(x.sn); }
+    else left.push({ ...x, now });
+  }
+  if (!left.length) return;
+  console.log(`💲 要到飛鼠改價 ${left.length} 件：`);
+  left.forEach((x, i) => console.log(`  ${i + 1}. ${x.name}　序號 ${x.sn}　官網 ${x.now ?? '查不到'} → ${x.price}`));
+  const ctx = await launchBrowser({ headless: false, channel: CONFIG.browserChannel, viewport: null, args: ['--start-maximized'] });
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  page.on('dialog', (d) => d.accept().catch(() => {}));
+  const url = fs.existsSync(NEW_URL_FILE) ? fs.readFileSync(NEW_URL_FILE, 'utf8').trim() : CONFIG.startUrl;
+  let loggedIn = false;
+  if (url) { await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {}); loggedIn = await page.getByText('商品管理', { exact: true }).first().waitFor({ timeout: 15000 }).then(() => true, () => false); }
+  if (!loggedIn) {
+    console.log('⚠️ 飛鼠沒有登入，這次自動改價先跳過（登入後 30 分鐘內會自動再試）');
+    for (const x of left) await repriceMarkBoth(x.sn, '飛鼠沒有登入，請在控制台的瀏覽器登入飛鼠');
+    await ctx.close(); await flushAirtable(); return;
+  }
+  let ok = 0;
+  for (const [i, x] of left.entries()) {
+    console.log(`\n[改價 ${i + 1}/${left.length}] ${x.name}　序號 ${x.sn} → ${x.price}`);
+    let p = page;
+    try {
+      p = await openDraftEditor(page, x.sn, { useSearch: true });
+      const problems = [];
+      await ensureListPrice(p, x.price, problems);          // 定價＝售價
+      await fill(p, '售價', x.price, problems);
+      const sh = await fixFeishuShopeePrice(p, x.price).catch(() => '');
+      if (sh) console.log('   💰 ' + sh);
+      if (problems.length) throw new Error(problems[0]);
+      const w = await clickPublish(p);
+      if (!w) throw new Error('找不到「更新／發佈」按鈕');
+      let now = null;
+      for (let t = 0; t < 6 && now !== x.price; t++) { await new Promise((r) => setTimeout(r, 5000)); now = await storefrontPriceOf(x.sn); }
+      if (now !== x.price) throw new Error(`按了「${w}」，但官網還是 ${now ?? '查不到'}`);
+      console.log(`   ✅ 官網已經是 ${x.price}，2～5 分鐘內會推到蝦皮`);
+      await repriceMarkBoth(x.sn);
+      ok++;
+    } catch (e) {
+      console.log('   ❌ ' + e.message.split('\n')[0]);
+      await repriceMarkBoth(x.sn, e.message.split('\n')[0]);
+    } finally { if (p !== page) await p.close().catch(() => {}); }
+  }
+  await ctx.close();
+  await flushAirtable();
+  console.log(`\n自動改價：成功 ${ok} 件、失敗 ${left.length - ok} 件`);
+}
+// 控制台每 30 分鐘：先自動下架、再自動改價
+async function autoTasksMain() {
+  await delistMain().catch((e) => console.log('自動下架出錯：' + e.message));
+  await repriceMain().catch((e) => console.log('自動改價出錯：' + e.message));
+}
+
 // =================== 批次改蝦皮分類（node upload.js catfix [序號…]）===================
 // 在飛鼠打開商品 → 同步資訊的蝦皮那列分類改成「數位相機（傻瓜相機）」→ 發佈，讓飛鼠推到蝦皮
 const SHOPEE_COMPACT_CAT = '相機&空拍機 > 相機 > 全自動數位相機';
@@ -3800,7 +3908,7 @@ function takeLock() {
         process.exit(1);
       }
     }
-    const write = () => fs.writeFileSync(LOCK_FILE, JSON.stringify({ host: HOST, machine: MACHINE, pid: process.pid, what: ({ all: '一鍵上架', photos: process.argv.includes('--order') ? '拍照順序' : '照片分組', addphotos: '補照片', shopee: '蝦皮補資料', airtable: '飛鼠上架', drafts: '草稿補照片', markshopee: '記錄蝦皮完成', descfix: '修正品相描述', delist: '飛鼠下架' })[process.argv[2]] || process.argv.slice(2).join(' '), time: Date.now() }));
+    const write = () => fs.writeFileSync(LOCK_FILE, JSON.stringify({ host: HOST, machine: MACHINE, pid: process.pid, what: ({ all: '一鍵上架', photos: process.argv.includes('--order') ? '拍照順序' : '照片分組', addphotos: '補照片', shopee: '蝦皮補資料', airtable: '飛鼠上架', drafts: '草稿補照片', markshopee: '記錄蝦皮完成', descfix: '修正品相描述', delist: '飛鼠下架', reprice: '飛鼠改價', autotasks: '自動下架／改價' })[process.argv[2]] || process.argv.slice(2).join(' '), time: Date.now() }));
     write();
     setInterval(() => { try { write(); } catch (e) {} }, 60 * 1000).unref();
     const release = () => { try { const l = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8')); if (l.host === HOST && l.pid === process.pid) fs.unlinkSync(LOCK_FILE); } catch (e) {} };
@@ -3823,7 +3931,7 @@ async function checkUpdate() {
   } catch (e) {}
 }
 if (require.main === module && !READ_ONLY_CMDS.includes(process.argv[2]) && !process.argv.includes('--list')) takeLock();
-if (require.main === module) (process.argv[2] === 'status' ? Promise.resolve() : checkUpdate()).then(() => (process.argv[2] === 'status' ? statusMain() : process.argv[2] === 'markshopee' ? markShopeeMain() : process.argv[2] === 'republish' ? republishMain() : process.argv[2] === 'bsmifix' ? bsmiFixMain() : process.argv[2] === 'delist' ? delistMain() : process.argv[2] === 'descfix' ? descFixMain() : process.argv[2] === 'catfix' ? catFixMain() : process.argv[2] === 'shopee' ? shopeeMain() : process.argv[2] === 'todo' ? todoMain()
+if (require.main === module) (process.argv[2] === 'status' ? Promise.resolve() : checkUpdate()).then(() => (process.argv[2] === 'status' ? statusMain() : process.argv[2] === 'markshopee' ? markShopeeMain() : process.argv[2] === 'republish' ? republishMain() : process.argv[2] === 'bsmifix' ? bsmiFixMain() : process.argv[2] === 'delist' ? delistMain() : process.argv[2] === 'reprice' ? repriceMain() : process.argv[2] === 'autotasks' ? autoTasksMain() : process.argv[2] === 'descfix' ? descFixMain() : process.argv[2] === 'catfix' ? catFixMain() : process.argv[2] === 'shopee' ? shopeeMain() : process.argv[2] === 'todo' ? todoMain()
   : process.argv[2] === 'photos' ? (process.argv.includes('--order') ? photosOrderMain() : photosMain())
   : process.argv[2] === 'all' ? allMain() : process.argv[2] === 'redo' ? redoMain() : process.argv[2] === 'drafts' ? draftsMain()
   : process.argv[2] === 'addphotos' ? addPhotosMain() : main())).then(() => flushAirtable()).then(() => closeAsk()).catch(async (e) => { await flushAirtable(); closeAsk(); console.error('❌ ' + (e.message || e)); process.exit(1); });
