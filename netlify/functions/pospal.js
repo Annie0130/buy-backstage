@@ -65,7 +65,8 @@ async function lookups() {
 
 function attrMap() {
   const m = {};
-  for (const part of String(process.env.POSPAL_ATTRS || '').split(',')) {
+  // 林相的銀豹：自定義 1＝公/水、自定義 2＝快門數欄（配件、快門）、自定義 3＝盒單（2026-12-03 讀實際商品確認）
+  for (const part of String(process.env.POSPAL_ATTRS || '公水=attribute1,快門數=attribute2,盒單=attribute3').split(',')) {
     const [k, v] = part.split('=').map((x) => (x || '').trim());
     if (k && /^attribute[1-4]$/.test(v)) m[k] = v;
   }
