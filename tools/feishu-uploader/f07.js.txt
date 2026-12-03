@@ -3447,8 +3447,10 @@ async function delistOne(page, serial) {
     const more = row.locator('xpath=.//*[self::button or self::a or @role="button" or self::span][contains(normalize-space(.),"更多") or contains(normalize-space(.),"操作") or normalize-space(.)="⋯" or normalize-space(.)="..."]').first();
     if (await more.isVisible().catch(() => false)) { await more.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(600); }
   }
-  const menuWord = page.locator('xpath=//*[self::li or self::a or self::button or @role="menuitem" or self::span][normalize-space(.)="下架" or normalize-space(.)="隱藏" or normalize-space(.)="取消上架"]');
-  for (let k = 0, n = await menuWord.count(); k < n; k++) {
+  // 飛鼠實際的選單：「··· 操作」→「批次「下架」所有平台」（官網、蝦皮一起下架）；也接受只寫「下架」的
+  const menuWord = page.locator('xpath=//*[self::li or self::a or self::button or @role="menuitem" or self::span][contains(normalize-space(.),"「下架」所有平台") or normalize-space(.)="下架" or normalize-space(.)="隱藏" or normalize-space(.)="取消上架"]');
+  // 從最裡面那層點（外層的 li 可能很寬，點中間會點到空白，沒有觸發）
+  for (let k = (await menuWord.count()) - 1; k >= 0; k--) {
     const w = menuWord.nth(k);
     if (!(await w.isVisible().catch(() => false))) continue;
     await w.click({ timeout: 3000 }).catch(() => {});
