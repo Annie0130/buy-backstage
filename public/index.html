@@ -571,7 +571,9 @@ async function missingCheck() {
     } catch (e) { alert('查官網失敗：' + e.message); return; }
   }
   missingData = {
-    listedButGone: list.filter(x => live[x.sn] === false && /已上架/.test(x.st)),
+    // 只算 POS 庫存還「在庫」的：只在收購紀錄、POS 沒有庫存的，多半是賣掉了（收購紀錄不會記賣掉），不能改回待上架
+    listedButGone: list.filter(x => live[x.sn] === false && /已上架/.test(x.st) && x.rec),
+    soldProbably: list.filter(x => live[x.sn] === false && /已上架/.test(x.st) && !x.rec).length,
     neverListed: list.filter(x => live[x.sn] === false && !/已上架/.test(x.st)),
     unknown: list.filter(x => live[x.sn] === null).length,
     checked: list.length,
@@ -593,11 +595,12 @@ function renderMissing() {
   m.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:820px;width:100%;padding:18px 20px">
     <div style="display:flex;align-items:center;gap:10px"><div style="font-size:17px;font-weight:700">🔍 漏上架檢查</div><span style="font-size:12px;color:#8a96a5">查了 ${d.checked} 件${d.unknown ? `，${d.unknown} 件官網沒回應（下次再查）` : ''}</span>
       <button onclick="document.getElementById('missing-modal').remove()" style="margin-left:auto;border:none;background:none;font-size:20px;cursor:pointer">✕</button></div>
-    <h3 style="font-size:14px;margin:14px 0 6px">⚠️ 後台寫「已上架」、官網找不到（${A.length}）</h3>
+    <h3 style="font-size:14px;margin:14px 0 6px">⚠️ 還在庫、後台寫「已上架」、官網卻找不到（${A.length}）</h3>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:6px">可能是草稿、被隱藏，或上架時出錯。改回待上架後，用控制台「🛠️ 重新上架」或一鍵上架補上；飛鼠裡如果還有原本那筆，用「🔁 重新發佈」比較好（不會重複）。</div>
     ${table(A, 'A')}
+    ${d.soldProbably ? `<div style="font-size:12px;color:#8a96a5;margin-top:6px">ℹ️ 另外有 ${d.soldProbably} 件收購紀錄寫已上架、官網也沒有，但 POS 庫存裡沒有庫存，多半是已經賣掉，不列出來。</div>` : ''}
     <h3 style="font-size:14px;margin:16px 0 6px">📭 POS 有庫存、還沒上架過（${B.length}）</h3>
-    <div style="font-size:12px;color:#8a96a5;margin-bottom:6px">標記後，下次一鍵上架就會上（要先有照片）。</div>
+    <div style="font-size:12px;color:#8a96a5;margin-bottom:6px">標記後，下次一鍵上架就會上（要先有照片）。⚠️ 檢查前請先按「📦 POS 庫存 → 🔄 從銀豹同步」，不然已經賣掉、但 POS 庫存還沒更新的也會列在這裡。</div>
     ${table(B, 'B')}
     <label style="display:block;margin-top:12px;font-size:12px;color:#6b6b63;cursor:pointer"><input type="checkbox" ${missingShowAcc ? 'checked' : ''} onchange="missingShowAcc=this.checked;renderMissing()"> 也顯示配件、3,000 元以下的${hidden ? `（目前藏了 ${hidden} 件）` : ''}</label>
   </div>`;
