@@ -152,6 +152,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
 
   <!-- 勾選模式開關 -->
   <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+    <button onclick="missingCheck()" title="找出「後台寫已上架、官網沒有」和「有庫存、沒上架過」的商品" style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#1971c2;cursor:pointer;background:#e7f5ff;border:1px solid #a5d8ff;border-radius:var(--radius-sm);padding:6px 12px;font-family:inherit">🔍 漏上架檢查</button>
     <button id="listing-btn" onclick="toggleListingOnly()" style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#d9480f;cursor:pointer;background:#fff4e6;border:1px solid #f5b38a;border-radius:var(--radius-sm);padding:6px 12px;font-family:inherit">🛒 上架飛鼠清單</button>
     <button onclick="openAddItem()" style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;background:#2b8a3e;border:none;border-radius:var(--radius-sm);padding:6px 12px;font-family:inherit">➕ 單筆新增商品</button>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--gray-600);cursor:pointer;background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius-sm);padding:6px 12px">
@@ -534,6 +535,94 @@ function toggleListingOnly(on){
   filterRecords();
   window.scrollTo({top: document.getElementById('listing-btn').getBoundingClientRect().top + window.scrollY - 80, behavior:'smooth'});
 }
+// ─── 🔍 漏上架檢查：官網（公開網頁）有沒有在賣；不用銀豹 API ───
+let missingData = null, missingShowAcc = false;
+async function missingCheck() {
+  if (typeof loadPos === 'function' && !posLoaded) { showToast('讀 POS 庫存中…'); await loadPos(); }
+  for (let t = 0; t < 50 && !(typeof posRecs !== 'undefined' && posRecs.length); t++) await new Promise(x => setTimeout(x, 200));
+  const gone = (st) => /已下架|待下架/.test(st || '');
+  const items = new Map();   // key＝序號（去開頭 0）
+  // 1) POS 庫存在庫的（銀豹同步過來，最準）
+  for (const r of (typeof posRecs !== 'undefined' ? posRecs : [])) {
+    const f = r.fields, sn = String(f['條碼'] || '').trim();
+    if (!sn || (f['狀態'] || '在庫') !== '在庫' || gone(f['飛鼠狀態'])) continue;
+    items.set(snKey(sn), {sn, name: f['名稱'] || '', cat: f['POS分類'] || '', price: f['售價'], st: f['飛鼠狀態'] || '', src: 'POS庫存', rec: r});
+  }
+  // 2) 收購紀錄寫「已上架」的
+  for (const r of allRecords) {
+    const f = r.fields, sn = String(f['序號'] || '').trim();
+    if (!sn || !/已上架/.test(f['飛鼠狀態'] || '') || gone(f['飛鼠狀態'])) continue;
+    const k = snKey(sn), old = items.get(k);
+    if (old) { old.acq = r; if (!old.st) old.st = f['飛鼠狀態']; continue; }
+    items.set(k, {sn, name: f['器材一'] || '', cat: f['品類'] || '', price: f['售價'], st: f['飛鼠狀態'] || '', src: '收購紀錄', acq: r});
+  }
+  const list = [...items.values()];
+  if (!list.length) { alert('沒有要檢查的商品（POS 庫存沒有在庫的，收購紀錄也沒有寫已上架的）'); return; }
+  const live = {};
+  for (let i = 0; i < list.length; i += 25) {
+    showToast(`查官網中… ${i}/${list.length}`);
+    try {
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serials: list.slice(i, i + 25).map(x => x.sn)})}, '/.netlify/functions/storefront-check');
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || res.status);
+      Object.assign(live, d.live || {});
+    } catch (e) { alert('查官網失敗：' + e.message); return; }
+  }
+  missingData = {
+    listedButGone: list.filter(x => live[x.sn] === false && /已上架/.test(x.st)),
+    neverListed: list.filter(x => live[x.sn] === false && !/已上架/.test(x.st)),
+    unknown: list.filter(x => live[x.sn] === null).length,
+    checked: list.length,
+  };
+  renderMissing();
+}
+function renderMissing() {
+  const d = missingData; if (!d) return;
+  const isAcc = x => /配件|器材租金/.test(x.cat) || (x.price > 0 && x.price < 3000);
+  const show = arr => missingShowAcc ? arr : arr.filter(x => !isAcc(x));
+  const A = show(d.listedButGone), B = show(d.neverListed);
+  const hidden = d.listedButGone.length + d.neverListed.length - A.length - B.length;
+  const row = (x, kind) => `<tr><td style="padding:5px 6px">${esc(x.name)}</td><td style="padding:5px 6px;color:#6b6b63">${esc(x.sn)}</td><td style="padding:5px 6px;color:#6b6b63;white-space:nowrap">${x.price ? 'NT$' + Number(x.price).toLocaleString() : '—'}</td><td style="padding:5px 6px;font-size:11px;color:#8a96a5">${esc(x.st || '—')}</td>
+    <td style="padding:5px 6px;white-space:nowrap"><button onclick="missingFix('${kind}','${esc(x.sn)}',this)" style="padding:3px 8px;border:1px solid #d9480f;background:#fff4e6;color:#d9480f;border-radius:5px;font-size:11px;cursor:pointer;font-family:inherit">${kind === 'A' ? '↩️ 改回待上架' : '🛒 標記上架飛鼠'}</button></td></tr>`;
+  const table = (arr, kind) => arr.length ? `<table style="width:100%;border-collapse:collapse;font-size:13px">${arr.map(x => row(x, kind)).join('')}</table>
+    <button onclick="missingFixAll('${kind}')" style="margin-top:6px;padding:6px 12px;background:#d9480f;color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">${kind === 'A' ? '↩️ 全部改回待上架' : '🛒 全部標記上架飛鼠'}（${arr.length}）</button>` : '<div style="color:#2b8a3e;font-size:13px">✅ 沒有</div>';
+  let m = document.getElementById('missing-modal');
+  if (!m) { m = document.createElement('div'); m.id = 'missing-modal'; m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998;display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;overflow:auto'; m.onclick = e => { if (e.target === m) m.remove(); }; document.body.appendChild(m); }
+  m.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:820px;width:100%;padding:18px 20px">
+    <div style="display:flex;align-items:center;gap:10px"><div style="font-size:17px;font-weight:700">🔍 漏上架檢查</div><span style="font-size:12px;color:#8a96a5">查了 ${d.checked} 件${d.unknown ? `，${d.unknown} 件官網沒回應（下次再查）` : ''}</span>
+      <button onclick="document.getElementById('missing-modal').remove()" style="margin-left:auto;border:none;background:none;font-size:20px;cursor:pointer">✕</button></div>
+    <h3 style="font-size:14px;margin:14px 0 6px">⚠️ 後台寫「已上架」、官網找不到（${A.length}）</h3>
+    <div style="font-size:12px;color:#8a96a5;margin-bottom:6px">可能是草稿、被隱藏，或上架時出錯。改回待上架後，用控制台「🛠️ 重新上架」或一鍵上架補上；飛鼠裡如果還有原本那筆，用「🔁 重新發佈」比較好（不會重複）。</div>
+    ${table(A, 'A')}
+    <h3 style="font-size:14px;margin:16px 0 6px">📭 POS 有庫存、還沒上架過（${B.length}）</h3>
+    <div style="font-size:12px;color:#8a96a5;margin-bottom:6px">標記後，下次一鍵上架就會上（要先有照片）。</div>
+    ${table(B, 'B')}
+    <label style="display:block;margin-top:12px;font-size:12px;color:#6b6b63;cursor:pointer"><input type="checkbox" ${missingShowAcc ? 'checked' : ''} onchange="missingShowAcc=this.checked;renderMissing()"> 也顯示配件、3,000 元以下的${hidden ? `（目前藏了 ${hidden} 件）` : ''}</label>
+  </div>`;
+}
+async function missingFix(kind, sn, btn) {
+  const d = missingData; const x = [...d.listedButGone, ...d.neverListed].find(i => i.sn === sn); if (!x) return;
+  if (btn) { btn.disabled = true; btn.textContent = '處理中…'; }
+  const fields = kind === 'A' ? {'飛鼠狀態': '', '上架飛鼠': true} : {'上架飛鼠': true};
+  let ok = false;
+  for (const [r, api] of [[x.rec, POS_API], [x.acq, undefined]]) {
+    if (!r) continue;
+    try { const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields})}, api); if (res.ok) { Object.assign(r.fields, fields); ok = true; } } catch (e) {}
+  }
+  if (btn) btn.textContent = ok ? '✓ 好了' : '❌ 失敗';
+  return ok;
+}
+async function missingFixAll(kind) {
+  const d = missingData, isAcc = x => /配件|器材租金/.test(x.cat) || (x.price > 0 && x.price < 3000);
+  const arr = (kind === 'A' ? d.listedButGone : d.neverListed).filter(x => missingShowAcc || !isAcc(x));
+  if (!confirm(`要把這 ${arr.length} 件${kind === 'A' ? '改回「待上架」' : '標記「上架飛鼠」'}嗎？`)) return;
+  let ok = 0;
+  for (const x of arr) { if (await missingFix(kind, x.sn)) ok++; }
+  try { updateListingBtn(); filterRecords(); renderPos(); } catch (e) {}
+  alert(`✅ 處理好 ${ok} 件${ok < arr.length ? `，${arr.length - ok} 件失敗` : ''}`);
+  renderMissing();
+}
+
 function updateListingBtn(){
   const b = document.getElementById('listing-btn'); if(!b) return;
   const todoOf = f => f['上架飛鼠'] && !/已上架/.test(f['飛鼠狀態'] || '');   // 已上架飛鼠、只差蝦皮的不算
