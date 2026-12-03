@@ -758,7 +758,7 @@ function renderRecords(records) {
         <div class="record-avatar">${esc(initial)}</div>
         <div class="record-info">
           <div class="record-name"><span style="color:var(--gray-400);font-size:12px;margin-right:6px">#${globalIdx(r)}</span><span data-customer-history data-phone="${esc(phone)}" data-name="${esc(name)}" style="cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(name)}</span> ${payBadge} ${creditBadge(r)}</div>
-          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}${quoteLink(f['器材一'])}</div>
+          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}</div>
           <div class="record-meta" style="color:var(--gray-400);font-size:11px">${r.fields['序號']?'序號：'+esc(r.fields['序號']):''}${feishuBadge(r.fields, r.id)}${r.fields['進貨管道']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#ebfbee;color:#2b8a3e;font-weight:700">📦 ${esc(r.fields['進貨管道'])}</span>`:''}${r.fields['CCD／Y2K']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#f3e8ff;color:#7c3aed;font-weight:700">${String(r.fields['CCD／Y2K']).startsWith('CCD')?'📼':'✨'} ${esc(r.fields['CCD／Y2K'])}</span>`:''}</div>
         </div>
         <div class="record-right" style="display:flex;align-items:center;gap:10px">
