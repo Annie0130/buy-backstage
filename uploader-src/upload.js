@@ -238,6 +238,7 @@ async function readAirtable(formulaOverride) {
   // POS 庫存標記上架飛鼠的：一起處理（同一個序號收購紀錄也有的，以收購紀錄為準）
   const pos = await readPosForListing(formulaOverride, token).catch((e) => { console.log('   ℹ️ POS 庫存讀不到（' + e.message + '），這次只處理收購紀錄'); return []; });
   const have = new Set(rows.map((r) => String(r['條碼']).replace(/^0+/, '')));
+  noteRelist(rows); noteRelist(pos);
   return rows.concat(pos.filter((r) => !have.has(String(r['條碼']).replace(/^0+/, ''))));
 }
 
@@ -894,12 +895,26 @@ function validate(r) {
 function keyOf(r) {
   return `${r['商品名稱']}|${r['條碼'] || ''}`;
 }
+// 後台標「重新上架 時間」的（以前上架過、官網現在找不到）：那個時間以前的「成功」紀錄不算數，要重新上架
+const RELIST = new Map();   // 商品名稱|序號 → 標記時間（ms）
+function noteRelist(rows) {
+  for (const r of rows) {
+    const m = String(r._fsStatus || '').match(/^重新上架\s*(\d{4}\/\d{1,2}\/\d{1,2}(?:\s+\d{1,2}:\d{2})?)/);
+    if (m) RELIST.set(keyOf(r), new Date(m[1]).getTime() || Date.now());
+  }
+}
+function oldSuccess(key, timeText) {
+  const at = RELIST.get(key);
+  if (!at) return false;
+  const t = new Date(String(timeText || '').replace(/(上午|下午)/, '')).getTime();
+  return !t || t < at;
+}
 function loadDone() {
   const done = new Set();
   if (!fs.existsSync(CONFIG.logFile)) return done;
   for (const line of fs.readFileSync(CONFIG.logFile, 'utf8').split(/\r?\n/).slice(1)) {
     const cols = line.split('","').map((s) => s.replace(/^"|"$/g, ''));
-    if (cols[3] && cols[3].startsWith('成功')) done.add(`${cols[1]}|${cols[2]}`);
+    if (cols[3] && cols[3].startsWith('成功') && !oldSuccess(`${cols[1]}|${cols[2]}`, cols[0])) done.add(`${cols[1]}|${cols[2]}`);
   }
   return done;
 }
@@ -1988,7 +2003,7 @@ function lastFeishuNotes() {
 }
 function lastFeishuStatus() {
   const m = new Map();
-  for (const c of readCsv(CONFIG.logFile)) m.set(`${c[1]}|${c[2]}`, c[3] || '');
+  for (const c of readCsv(CONFIG.logFile)) { const k = `${c[1]}|${c[2]}`; if (!oldSuccess(k, c[0])) m.set(k, c[3] || ''); }
   return m;
 }
 // 補照片清單：已經上架的商品要補拍照時，把序號一行一個打在這個檔案裡（照拍照順序）
@@ -2841,7 +2856,7 @@ function loadFeishuDone() {
   if (!fs.existsSync(CONFIG.logFile)) return done;
   for (const line of fs.readFileSync(CONFIG.logFile, 'utf8').split(/\r?\n/).slice(1)) {
     const c = line.split('","').map((s) => s.replace(/^"|"$/g, ''));
-    if (c[3] && c[3].startsWith('成功')) done.add(`${c[1]}|${c[2]}`);
+    if (c[3] && c[3].startsWith('成功') && !oldSuccess(`${c[1]}|${c[2]}`, c[0])) done.add(`${c[1]}|${c[2]}`);
   }
   return done;
 }

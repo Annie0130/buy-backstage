@@ -1041,28 +1041,47 @@ async function setFeishuState(id, fields){
   }catch(e){ alert('更新失敗：'+e.message); }
 }
 // 標記要上架飛鼠：上架腳本只會抓有這個標記、且售價有填的商品（送修的不要標記就不會上架）
+// 要（重新）上架的：飛鼠狀態寫「已上架」但官網找不到 → 狀態改成「重新上架 時間」，上架程式才不會當成已經上架而跳過
+// anyStatus：POS 庫存的舊貨，飛鼠狀態空白也可能以前上架過（上架程式電腦裡有成功紀錄），一樣查
+async function relistFields(recs, snOf, anyStatus = false) {
+  const out = new Map();   // id → 要一起寫的欄位
+  const cand = recs.filter(r => { const st = String(r.fields['飛鼠狀態'] || ''); return snOf(r) && (anyStatus || /已上架|草稿/.test(st)) && !/已下架|待下架|重新上架/.test(st); });
+  for (let i = 0; i < cand.length; i += 25) {
+    try {
+      const part = cand.slice(i, i + 25);
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serials: part.map(r => String(snOf(r)).trim())})}, '/.netlify/functions/storefront-check');
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.live) continue;
+      const now = new Date(), t = `${now.getFullYear()}/${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      for (const r of part) if (d.live[String(snOf(r)).trim()] === false) out.set(r.id, {'飛鼠狀態': `重新上架 ${t}`});
+    } catch (e) {}
+  }
+  return out;
+}
 async function markForListing(on){
   const checkedIds = selectedIds();
   if(!checkedIds.length){ alert('請先勾選商品'); return; }
   const noPrice = on ? allRecords.filter(r=>checkedIds.includes(r.id) && !(r.fields['售價']>0)).length : 0;
   document.getElementById('export-count').textContent = on ? '標記中…' : '取消中…';
   let ok = 0, fail = 0;
+  const relist = on ? await relistFields(allRecords.filter(r => checkedIds.includes(r.id)), r => r.fields['序號']) : new Map();
   for (const id of checkedIds) {
     try {
+      const fields = {'上架飛鼠': on, ...(relist.get(id) || {})};
       const res = await adminFetch(`?id=${id}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({fields: {'上架飛鼠': on}})
+        body: JSON.stringify({fields})
       });
       if (!res.ok) throw new Error(res.status);
       const rec = allRecords.find(r => r.id === id);
-      if (rec) rec.fields['上架飛鼠'] = on;
+      if (rec) Object.assign(rec.fields, fields);
       ok++;
     } catch(e) { fail++; }
   }
   filterRecords();
   if (selectModeOn) toggleSelectMode(true);
-  showToast(on ? `🛒 已標記 ${ok} 筆要上架飛鼠${fail ? `，${fail} 筆失敗` : ''}` : `已取消 ${ok} 筆的上架標記${fail ? `，${fail} 筆失敗` : ''}`);
+  showToast(on ? `🛒 已標記 ${ok} 筆要上架飛鼠${relist.size ? `（${relist.size} 筆官網找不到，改成重新上架）` : ''}${fail ? `，${fail} 筆失敗` : ''}` : `已取消 ${ok} 筆的上架標記${fail ? `，${fail} 筆失敗` : ''}`);
   if (noPrice) setTimeout(() => alert(`有 ${noPrice} 筆還沒填售價，上架腳本會先跳過，記得到「✏️ 編輯」補上售價。`), 300);
 }
 
@@ -4061,15 +4080,16 @@ async function posMarkListing(on) {
     if (noPrice.length && !confirm(`有 ${noPrice.length} 件沒有售價，上架程式會略過。仍要標記嗎？`)) return;
   }
   try {
-    const recs = picked.map(r => ({id: r.id, fields: {'上架飛鼠': on}}));
+    const relist = on ? await relistFields(picked, r => r.fields['條碼'], true) : new Map();
+    const recs = picked.map(r => ({id: r.id, fields: {'上架飛鼠': on, ...(relist.get(r.id) || {})}}));
     for (let i = 0; i < recs.length; i += 10) {
       const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({records: recs.slice(i, i + 10)})}, POS_API);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data.error && (data.error.message || data.error)) || res.status);
     }
-    picked.forEach(r => r.fields['上架飛鼠'] = on);
+    picked.forEach(r => Object.assign(r.fields, recs.find(x => x.id === r.id).fields));
     posChecked.clear(); renderPos(); try { filterRecords(); } catch (e) {}
-    showToast(on ? `🛒 已標記 ${picked.length} 件上架飛鼠，到上架程式按「一鍵上架」就會處理` : `已取消 ${picked.length} 件的上架標記`);
+    showToast(on ? `🛒 已標記 ${picked.length} 件上架飛鼠${relist.size ? `（${relist.size} 件官網找不到，改成重新上架）` : ''}，到上架程式按「一鍵上架」就會處理` : `已取消 ${picked.length} 件的上架標記`);
   } catch (e) { alert('標記失敗：' + e.message); }
 }
 
