@@ -93,7 +93,22 @@ async function createOne(cells, cats, sups, attrs) {
   };
   if (cat) info.categoryUid = big(cat.uid);
   if (sup) info.supplierUid = big(sup.uid);
-  const d = await call('productOpenApi/addProductInfo', { productInfo: info });
+  let d;
+  try { d = await call('productOpenApi/addProductInfo', { productInfo: info }); }
+  catch (e) {
+    if (!/存在|重复|重複/.test(e.message)) throw e;
+    // 銀豹說「已存在」：用條碼查是哪一件（多用 1 次），講清楚原因
+    let p = null;
+    for (const bc of [...new Set([barcode, barcode.replace(/^0+(?=\d)/, '')])]) {
+      p = await call('productOpenApi/queryProductByBarcode', { barcode: bc }).catch(() => null);
+      if (p && p.uid) break;
+    }
+    if (p && p.uid) {
+      const st = Number(p.enable) === 1 ? '啟用中' : Number(p.enable) === 0 ? '已停用（銀豹前台搜尋看不到，要到商品資料勾「顯示停用」）' : '已刪除（在銀豹的已刪除商品裡）';
+      throw new Error(`銀豹已經有條碼 ${p.barcode}：「${p.name}」售價 ${p.sellPrice}，${st}`);
+    }
+    throw new Error(`銀豹回「${e.message}」，但用條碼 ${barcode} 查不到；可能是商品名稱跟別件一樣，或在銀豹的已刪除商品裡`);
+  }
   const uid = d && d.uid;
   const set = {};
   for (const [k, a] of Object.entries(attrs)) if (cells[k]) set[a] = String(cells[k]).slice(0, 200);
