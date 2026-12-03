@@ -3,6 +3,7 @@
 // 真正到飛鼠下架由老闆電腦上的上架程式控制台做（每 30 分鐘看有沒有「待下架」）。
 // 台灣 14:00～21:30 → UTC 06:00～13:30
 import crypto from 'node:crypto';
+import { pushLine, lineReady } from '../lib/line.js';
 
 export const config = { schedule: '*/30 6-13 * * *' };
 
@@ -77,12 +78,34 @@ export async function markSold(barcodes, today = new Date().toLocaleDateString('
   return marked;
 }
 
+// 控制台自動下架失敗的（飛鼠狀態有「下架失敗」、還沒通知過）→ 傳 LINE 一次，然後在狀態後面加「（已通知）」
+async function notifyDelistFailures() {
+  if (!lineReady()) return 0;
+  const lines = [], done = [];
+  for (const t of [ACQ, POS]) {
+    const q = new URLSearchParams({ filterByFormula: 'AND(FIND("下架失敗",{飛鼠狀態}),NOT(FIND("已通知",{飛鼠狀態})))', pageSize: '50' });
+    for (const f of [t.sn, '飛鼠狀態', ...(t === POS ? ['名稱'] : ['器材一'])]) q.append('fields[]', f);
+    const { records = [] } = await airtable(t, 'GET', '?' + q);
+    for (const r of records) {
+      const sn = r.fields[t.sn], why = (String(r.fields['飛鼠狀態']).match(/下架失敗：(.*?)(\s\d{4}\/\d{1,2}\/\d{1,2}|$)/) || [])[1] || '';
+      if (!lines.some((l) => l.sn === nz(sn))) lines.push({ sn: nz(sn), text: `・${r.fields['器材一'] || r.fields['名稱'] || ''}（${sn}）${why ? '：' + why.trim() : ''}` });
+      done.push([t, r.id, r.fields['飛鼠狀態']]);
+    }
+  }
+  if (!lines.length) return 0;
+  await pushLine(`⚠️ 林相攝影 自動下架失敗\n這幾件 POS 已經賣掉，但飛鼠沒有下架成功：\n${lines.map((l) => l.text).join('\n')}\n控制台會每 30 分鐘再試；急的話請到飛鼠手動下架。`);
+  for (const [t, id, st] of done) await airtable(t, 'PATCH', '', { records: [{ id, fields: { 飛鼠狀態: `${st}（已通知）` } }], typecast: true }).catch(() => {});
+  return lines.length;
+}
+
 export default async () => {
   if (!PP_ID() || !PP_KEY() || !process.env.AIRTABLE_TOKEN) { console.log('自動下架：還沒設定銀豹金鑰或 AIRTABLE_TOKEN'); return new Response('not configured'); }
   try {
     const sold = soldBarcodes(await ticketsToday());
     const marked = sold.length ? await markSold(sold) : [];
     console.log(`自動下架：今天賣出 ${sold.length} 件，標待下架 ${marked.length} 件${marked.length ? '：' + marked.join('、') : ''}`);
+    const nf = await notifyDelistFailures().catch((e) => { console.log('下架失敗通知沒傳出去：' + e.message); return 0; });
+    if (nf) console.log(`自動下架失敗 ${nf} 件，已傳 LINE`);
   } catch (e) { console.log('自動下架失敗：' + e.message); }
   return new Response('ok');
 };

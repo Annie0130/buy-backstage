@@ -3484,7 +3484,7 @@ async function delistOne(page, serial) {
   throw new Error('找不到飛鼠的下架方法（已存「診斷檔\\飛鼠下架_' + serial + '.png／.txt」，請傳給 Claude），這件請先手動下架');
 }
 // 收購紀錄、POS 庫存兩張表裡同一個序號都改飛鼠狀態（序號開頭的 0 不管）
-async function setStatusBoth(serial, text) {
+async function setStatusBoth(serial, text, { keepMark = false } = {}) {
   const token = atToken(); if (!token || AT_WRITE_OFF) return;
   const { baseId, tableId, posBaseId, posTableId } = CONFIG.airtable;
   const today = new Date().toLocaleDateString('zh-TW');
@@ -3497,9 +3497,16 @@ async function setStatusBoth(serial, text) {
       const res = await fetchRetry(`https://api.airtable.com/v0/${b}/${t}?${qs}`, { headers: { Authorization: `Bearer ${token}` } }, 3);
       const recs = res.ok ? (await res.json()).records : [];
       if (recs.length) await fetchRetry(`https://api.airtable.com/v0/${b}/${t}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ records: recs.map((r) => ({ id: r.id, fields: { 飛鼠狀態: `${text} ${today}`, 上架飛鼠: false } })), typecast: true }) }, 3);
+        body: JSON.stringify({ records: recs.map((r) => ({ id: r.id, fields: { 飛鼠狀態: `${text} ${today}`, ...(keepMark ? {} : { 上架飛鼠: false }) } })), typecast: true }) }, 3);
     } catch (e) {}
   }
+}
+const AUTO_FAILED = {};   // 序號 → 之前是不是已經記過「下架失敗」
+// 自動下架失敗：狀態留著「待下架」（下次會再試），後面加上「⚠️下架失敗：原因」，網站看到會傳 LINE 通知一次
+async function markDelistFailed(sn, reason) {
+  if (AUTO_FAILED[sn]) return;   // 已經通知過了，不重複
+  AUTO_FAILED[sn] = true;
+  await setStatusBoth(sn, `待下架（POS 已售出）⚠️下架失敗：${String(reason).slice(0, 60)}`, { keepMark: true });
 }
 async function delistMain(serials) {
   const auto = process.argv.includes('--auto');
@@ -3509,6 +3516,7 @@ async function delistMain(serials) {
     const rows = await readAirtable('FIND("待下架",{飛鼠狀態})').catch((e) => { console.log('讀不到待下架清單：' + e.message); return []; });
     const seen = new Set();
     serials = rows.map((r) => String(r['條碼'] || '').trim()).filter((sn) => { const k = sn.replace(/^0+/, ''); if (!sn || seen.has(k)) return false; seen.add(k); return true; });
+    for (const r of rows) AUTO_FAILED[String(r['條碼'] || '').trim()] = /下架失敗/.test(r._fsStatus || '');
     if (!serials.length) { console.log(`（${new Date().toLocaleTimeString('zh-TW')} 自動檢查：沒有待下架的商品）`); return; }
     console.log(`🔔 POS 已售出、待下架 ${serials.length} 件：${serials.join('、')}`);
   }
@@ -3535,7 +3543,14 @@ async function delistMain(serials) {
   const url = fs.existsSync(NEW_URL_FILE) ? fs.readFileSync(NEW_URL_FILE, 'utf8').trim() : CONFIG.startUrl;
   let loggedIn = false;
   if (url) { await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => {}); loggedIn = await page.getByText('商品管理', { exact: true }).first().waitFor({ timeout: 15000 }).then(() => true, () => false); }
-  if (!loggedIn) await ask('👉 請在瀏覽器登入飛鼠後台，看到左側選單後，回這裡按 Enter 開始...');
+  if (!loggedIn) {
+    if (auto) {
+      console.log('⚠️ 飛鼠沒有登入，這次自動下架先跳過（請在控制台開的瀏覽器登入飛鼠，30 分鐘內會自動再試）');
+      for (const sn of live) await markDelistFailed(sn, '飛鼠沒有登入，請在控制台的瀏覽器登入飛鼠');
+      await ctx.close(); await flushAirtable(); return;
+    }
+    await ask('👉 請在瀏覽器登入飛鼠後台，看到左側選單後，回這裡按 Enter 開始...');
+  }
   const ok = [], bad = [];
   for (const [i, sn] of live.entries()) {
     console.log(`\n[${i + 1}/${live.length}] ${nameOf(sn)}　序號 ${sn}`);
@@ -3546,6 +3561,7 @@ async function delistMain(serials) {
       ok.push(sn);
     } catch (e) {
       console.log('   ❌ ' + e.message.split('\n')[0]); bad.push(sn);
+      if (auto) await markDelistFailed(sn, e.message.split('\n')[0].replace(/（已存.*$/, ''));
     }
   }
   await ctx.close();
