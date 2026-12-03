@@ -285,6 +285,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
       <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
+      <span class="api-usage" style="font-size:12px;cursor:pointer" onclick="pospalUsage()" title="點一下更新"></span>
       <button onclick="lineTest()" style="padding:5px 10px;background:#fff;border:1px solid #06c755;color:#06893a;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="傳一則測試訊息到店裡 LINE 群組">📨 測試 LINE 群組</button>
     </div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
@@ -321,6 +322,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
       <button onclick="posSyncPospal()" style="padding:7px 12px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">🔄 從銀豹同步</button>
+      <span class="api-usage" style="font-size:11px;cursor:pointer" onclick="pospalUsage()" title="點一下查今天用量">今天銀豹 API：點我查</span>
       <label style="padding:7px 12px;background:#2b8a3e;color:#fff;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer">📥 匯入 POS 檔<input type="file" accept=".xlsx,.xls,.csv" onchange="posImportFile(this.files[0]);this.value=''" style="display:none"></label>
       <button onclick="posSelectAll(true)" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">全選畫面上的</button>
       <button onclick="posSelectAll(true, true)" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">全選未印過的</button>
@@ -1080,6 +1082,33 @@ async function lineTest() {
     alert('✅ 已傳出測試訊息，請到店裡 LINE 群組確認有沒有收到');
   } catch (e) { alert('❌ LINE 測試失敗：' + e.message); }
 }
+// ─── 銀豹 API 額度：每天 300 次（跟儀表板、Grok 共用）───
+// 自動排程一天大約用 20 次（賣掉自動下架每 30 分鐘 1 次、儀表板每晚 2 次），留 30 次給它們
+const API_RESERVE = 30;
+async function pospalUsage() {
+  try {
+    const res = await adminFetch('?action=usage', {}, POSPAL_API);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || res.status);
+    document.querySelectorAll('.api-usage').forEach(el => {
+      el.textContent = `今天銀豹 API：${d.used} / ${d.limit}`;
+      el.style.color = d.left < 50 ? '#c0392b' : d.left < 120 ? '#b45309' : '#2b8a3e';
+      el.title = `剩 ${d.left} 次（${new Date(d.checkedAt).toLocaleTimeString('zh-TW', {hour12: false})} 查的）`;
+    });
+    return d;
+  } catch (e) { return null; }
+}
+// 做之前先看額度：夠就問你要不要做，不夠就擋下來（回傳 true＝可以做）
+async function apiBudgetOk(estimate, what) {
+  const u = await pospalUsage();
+  if (!u) return confirm(`${what}大約要用 ${estimate} 次銀豹 API（今天用量查不到）。\n\n要繼續嗎？`);
+  if (u.left < estimate + API_RESERVE) {
+    alert(`⛔ 今天的銀豹 API 不夠：\n${what}大約要 ${estimate} 次，今天已用 ${u.used} / ${u.limit}，只剩 ${u.left} 次（要留 ${API_RESERVE} 次給自動下架等排程）。\n\n請明天再做，或先用不需要 API 的方法（例如下載匯入檔）。`);
+    return false;
+  }
+  return confirm(`${what}大約要用 ${estimate} 次銀豹 API。\n今天已用 ${u.used} / ${u.limit}，做完大約剩 ${u.left - estimate} 次。\n\n要繼續嗎？`);
+}
+
 let pospalChecked = false;
 async function checkPospalStatus() {
   if (pospalChecked) return; pospalChecked = true;
@@ -1088,6 +1117,7 @@ async function checkPospalStatus() {
     const res = await adminFetch('', {}, POSPAL_API);
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.error || res.status);
+    if (d.ready) pospalUsage();
     el.innerHTML = d.ready ? `<span style="color:#2b8a3e">銀豹金鑰：已設定 ✓</span>${Object.keys(d.attrs || {}).length ? '' : '<span style="color:#b45309">（自定義欄位還沒對應）</span>'}` : '<span style="color:#c0392b">銀豹金鑰：還沒設定（Netlify 加 POSPAL_APPID／POSPAL_APPKEY 後重新部署）</span>';
   } catch (e) { el.textContent = '銀豹狀態讀不到：' + e.message; pospalChecked = false; }
 }
@@ -1147,6 +1177,7 @@ async function pospalSend() {
   if (!todo.length) { alert(done.length ? '勾選的都已經建過銀豹了（✓）' : '勾選的都還沒填售價'); return; }
   const note = [done.length ? `${done.length} 件已經建過，略過` : '', noPrice.length ? `${noPrice.length} 件還沒填售價，略過` : ''].filter(Boolean).join('、');
   if (!confirm(`要把 ${todo.length} 件建進銀豹嗎？${note ? '\n（' + note + '）' : ''}\n\n${todo.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}　NT$${r.fields['售價']}`).join('\n')}${todo.length > 8 ? '\n…' : ''}`)) return;
+  if (!(await apiBudgetOk(todo.length * 2 + 2, `建 ${todo.length} 件進銀豹`))) return;
   const today = todayIso();
   let ok = 0; const fails = [], warns = [];
   for (let i = 0; i < todo.length; i += 5) {
@@ -1169,7 +1200,7 @@ async function pospalSend() {
     }
     if (fails.some(f => /次數用完/.test(f))) break;
   }
-  renderPricing();
+  renderPricing(); pospalUsage();
   alert(`✅ 建好 ${ok} 件${fails.length ? `\n❌ 沒建成功 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}${warns.length ? `\n⚠️ 要到銀豹確認：\n${warns.slice(0, 10).join('\n')}` : ''}`);
 }
 // 以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」（銀豹的售價）補回來
@@ -4156,7 +4187,8 @@ async function posPriceChangedFromPos(list) {
 async function posSyncPospal() {
   if (posBusy) return;
   if (!posLoaded) await loadPos();
-  if (!confirm('要從銀豹讀目前的在庫商品，同步到這個「POS 庫存」專區嗎？\n（只讀銀豹、不改銀豹；寫入前會先列出新增／更新／已售出幾件給你確認）\n\n每 100 件商品會用掉 1 次銀豹 API（每天 300 次，跟儀表板共用）。')) return;
+  let lastPages = 30; try { lastPages = Number(localStorage.getItem('pospalSyncPages')) || 30; } catch (e) {}
+  if (!(await apiBudgetOk(lastPages + 2, '從銀豹同步（只讀銀豹、不改銀豹；寫入前會先給你看試算）'))) return;
   posBusy = true;
   try {
     posProg('讀銀豹分類、供應商…');
@@ -4180,6 +4212,8 @@ async function posSyncPospal() {
       if (!next) complete = true;
       posProg(`讀銀豹商品中… 第 ${pages} 頁，在庫 ${rows.length} 件`);
     } while (next && pages < 200);
+    try { if (complete) localStorage.setItem('pospalSyncPages', String(pages)); } catch (e) {}
+    pospalUsage();
     posBusy = false;
     posProg('');
     if (!Object.keys(meta.attrs || {}).length) alert('提醒：還沒設定銀豹自定義欄位對應（公/水、快門數、盒單），這次只會同步名稱、條碼、售價、庫存、分類。');

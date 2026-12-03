@@ -55,7 +55,7 @@ async function readAll(path, maxPages = 20) {
   out.complete = complete;
   return out;
 }
-let CATS = null, SUPS = null;
+let CATS = null, SUPS = null, USAGE = null;
 const norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
 async function lookups() {
   if (!CATS) CATS = await readAll('productOpenApi/queryProductCategoryPages');
@@ -118,6 +118,15 @@ export default async (req) => {
     // 以下給後台「📦 POS 庫存」從銀豹同步用（只讀不寫）。Netlify 一次只能跑約 10 秒，所以一頁一頁讀，後台自己接起來
     if (!ready) return Response.json({ error: 'Netlify 還沒設定銀豹金鑰（POSPAL_APPID／POSPAL_APPKEY）' }, { status: 500 });
     try {
+      if (action === 'usage') {   // 今天用了幾次（查這個本身也算 1 次；2 分鐘內重複問用上次的結果）
+        if (!USAGE || Date.now() - USAGE.at > 120000) {
+          const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+          const d = await call('openApiLimitAccess/queryDailyAccessTimesLog', { beginDate: day, endDate: day });
+          const today = (Array.isArray(d) ? d : []).find((x) => x.accessDate === day) || {};
+          USAGE = { at: Date.now(), used: Number(today.haveAcessTimes) || 0, limit: Number(today.limitTimes) || 300 };
+        }
+        return Response.json({ used: USAGE.used, limit: USAGE.limit, left: Math.max(0, USAGE.limit - USAGE.used), checkedAt: new Date(USAGE.at).toISOString() });
+      }
       if (action === 'meta') {   // 分類、供應商名稱和自定義欄位對應（各 1 次 API）
         const { cats, sups } = await lookups();
         return Response.json({ cats: Object.fromEntries(cats.map((c) => [String(c.uid), c.name])), sups: Object.fromEntries(sups.map((x) => [String(x.uid), x.name])), attrs: attrMap() });
