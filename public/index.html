@@ -1726,12 +1726,12 @@ function sheetShutter(v) {
   if (!nums.length && /^[\d,\s]+$/.test(s)) nums = [s.replace(/\s/g, '')];
   return nums.length ? '快門數：' + nums.map(n => n + '次').join('／') : s;
 }
-// 有入塵的：標籤上補「不影響成像」（已經寫了就不重複）
+// 有入塵的：標籤上補「不影響成像」（已經寫了就不重複）；寫了光圈（F18 有入塵）代表那個光圈拍得出來，會影響成像，不補
 function sheetDustNote(t) {
   // 「全數正常」不用印在標籤上
   t = String(t || '').split(/\n|、/).map(x => x.trim()).filter(x => x && !/^(.*[：:])?\s*全數正常$/.test(x)).join('、');
   if (!/入塵/.test(t) || /不影響成像/.test(t)) return t;
-  return t.split(/(\n|、|，|,|\s\|\s)/).map(seg => /入塵/.test(seg) ? seg.replace(/\s+$/, '') + '，不影響成像' : seg).join('');
+  return t.split(/(\n|、|，|,|\s\|\s)/).map(seg => /入塵/.test(seg) && !/F\s*\d/i.test(seg) ? seg.replace(/\s+$/, '') + '，不影響成像' : seg).join('');
 }
 function sheetShortFn(t) {
   return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
