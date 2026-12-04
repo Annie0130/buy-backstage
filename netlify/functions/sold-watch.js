@@ -55,8 +55,19 @@ async function airtable(t, method, pathAndQuery, body) {
   return data;
 }
 
+// 官網有沒有在賣這件（公開網頁；序號開頭的 0 飛鼠可能沒存）
+async function onStorefront(sn) {
+  for (const s of [...new Set([sn, sn.replace(/^0+(?=\d)/, '')])]) {
+    try {
+      const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) });
+      if (res.ok && (await res.text()).includes(`【${s}】`)) return true;
+    } catch {}
+  }
+  return false;
+}
+
 export async function markSold(barcodes, today = new Date().toLocaleDateString('zh-TW', { timeZone: 'Asia/Taipei' })) {
-  const marked = [];
+  const marked = [], seen = new Set(), unsure = [];
   for (let i = 0; i < barcodes.length; i += 10) {
     const chunk = barcodes.slice(i, i + 10);
     for (const t of [ACQ, POS]) {
@@ -67,14 +78,29 @@ export async function markSold(barcodes, today = new Date().toLocaleDateString('
       const upd = [];
       for (const r of records) {
         const st = String(r.fields['飛鼠狀態'] || '');
+        seen.add(nz(r.fields[t.sn]));
         const fields = {};
         if (/已上架/.test(st) && !/已下架|待下架/.test(st)) { fields['飛鼠狀態'] = `待下架 ${today}（POS 已售出）`; marked.push(r.fields[t.sn]); }
+        else if (!/已下架|待下架/.test(st)) unsure.push([t, r]);   // 狀態沒寫已上架（以前手動上架的）：等一下到官網查
         if (t === POS && (r.fields['狀態'] || '在庫') === '在庫') fields['狀態'] = '已售出';
         if (Object.keys(fields).length) upd.push({ id: r.id, fields });
       }
       for (let j = 0; j < upd.length; j += 10) await airtable(t, 'PATCH', '', { records: upd.slice(j, j + 10), typecast: true });
     }
   }
+  // 飛鼠狀態沒寫已上架的：官網還有在賣，一樣標待下架（同一件同時在兩張表，查一次就好）
+  const live = new Map();
+  for (const [t, r] of unsure) {
+    const sn = String(r.fields[t.sn] || '').trim();
+    if (!live.has(nz(sn))) live.set(nz(sn), await onStorefront(sn));
+    if (!live.get(nz(sn))) continue;
+    await airtable(t, 'PATCH', '', { records: [{ id: r.id, fields: { 飛鼠狀態: `待下架 ${today}（POS 已售出）` } }], typecast: true });
+    if (!marked.includes(r.fields[t.sn])) marked.push(r.fields[t.sn]);
+  }
+  // 兩張表都找不到、官網卻還在賣的：控制台沒辦法自動下架，回傳給外面傳 LINE
+  const orphans = [];
+  for (const k of barcodes) if (!seen.has(k) && (await onStorefront(k))) orphans.push(k);
+  marked.orphans = orphans;
   return marked;
 }
 
@@ -100,12 +126,30 @@ async function notifyDelistFailures() {
   return lines.length;
 }
 
+// 收購紀錄、POS 庫存都找不到這個序號，但官網還在賣：只通知「最近 30 分鐘內結帳」的，每件只會傳一次
+export function recentBarcodes(tickets, minutes = 31, now = Date.now()) {
+  const out = new Set();
+  for (const t of tickets) {
+    const at = new Date(String(t.datetime || '').replace(' ', 'T') + '+08:00').getTime();
+    if (t.invalid || !at || now - at > minutes * 60e3) continue;
+    for (const it of t.items || []) { const k = nz(it.productBarcode); if (k) out.add(k); }
+  }
+  return out;
+}
+async function notifyOrphans(list) {
+  await pushLine(`⚠️ 林相攝影 賣掉但沒辦法自動下架\n這幾件 POS 今天賣掉了，官網還在賣，但收購紀錄和 POS 庫存都找不到這個序號：\n${list.map((x) => '・' + x).join('\n')}\n請到飛鼠手動下架。`);
+}
+
 export default async () => {
   if (!PP_ID() || !PP_KEY() || !process.env.AIRTABLE_TOKEN) { console.log('自動下架：還沒設定銀豹金鑰或 AIRTABLE_TOKEN'); return new Response('not configured'); }
   try {
-    const sold = soldBarcodes(await ticketsToday());
+    const tickets = await ticketsToday();
+    const sold = soldBarcodes(tickets);
     const marked = sold.length ? await markSold(sold) : [];
     console.log(`自動下架：今天賣出 ${sold.length} 件，標待下架 ${marked.length} 件${marked.length ? '：' + marked.join('、') : ''}`);
+    const recent = recentBarcodes(tickets);
+    const orphans = (marked.orphans || []).filter((k) => recent.has(k));
+    if (orphans.length && lineReady()) await notifyOrphans(orphans).catch((e) => console.log('沒傳出去：' + e.message));
     const nf = await notifyDelistFailures().catch((e) => { console.log('下架失敗通知沒傳出去：' + e.message); return 0; });
     if (nf) console.log(`自動下架失敗 ${nf} 件，已傳 LINE`);
   } catch (e) { console.log('自動下架失敗：' + e.message); }
