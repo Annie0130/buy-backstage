@@ -1106,7 +1106,7 @@ function sheetCellsFor(r) {
     sheetShortAcc(f['配件清單'] || ''),
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
-  ].filter(Boolean).join(' | ');
+  ].filter(Boolean).join('｜');
   const brand = SHEET_BRANDS.find(b => name.toLowerCase().includes(b.toLowerCase())) || (/^lumix/i.test(name) ? 'Panasonic' : '');
   const isLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && /\d\s*mm|鏡頭/i.test(name.split('+')[0]));
   const origin = f['貨品來源'] || '';
@@ -1776,20 +1776,30 @@ function sheetShutter(v) {
   const s = String(v || '').trim(); if (!s) return '';
   let nums = [...s.matchAll(/(\d[\d,]*)\s*次/g)].map(m => m[1]);
   if (!nums.length && /^[\d,\s]+$/.test(s)) nums = [s.replace(/\s/g, '')];
-  return nums.length ? '快門數：' + nums.map(n => n + '次').join('／') : s;
+  return nums.length ? '快門數' + nums.map(n => n.replace(/,/g, '') + '次').join('／') : s;
 }
-// 有入塵的：標籤上補「不影響成像」（已經寫了就不重複）；寫了光圈（F18 有入塵）代表那個光圈拍得出來，會影響成像，不補
+// 有入塵的：標籤上補「不影響成像」；原本寫「不影響」的改成「不影響成像」不重複；寫了光圈（F18 有入塵）會影響成像，不補
+// 「全數正常」不用印在標籤上
 function sheetDustNote(t) {
-  // 「全數正常」不用印在標籤上
-  t = String(t || '').split(/\n|、/).map(x => x.trim()).filter(x => x && !/^(.*[：:])?\s*全數正常$/.test(x)).join('、');
-  if (!/入塵/.test(t) || /不影響成像/.test(t)) return t;
-  return t.split(/(\n|、|，|,|\s\|\s)/).map(seg => /入塵/.test(seg) && !/F\s*\d/i.test(seg) ? seg.replace(/\s+$/, '') + '，不影響成像' : seg).join('');
+  const segs = String(t || '').split(/\n|、|，|,/).map(x => x.trim()).filter(x => x && !/^(.*[：:])?\s*全數正常$/.test(x));
+  const out = [];
+  for (const seg of segs) {
+    if (/^不影響(成像)?$/.test(seg)) { if (out.length && /入塵/.test(out[out.length - 1])) continue; }   // 「…入塵、不影響」併到前面
+    if (/入塵/.test(seg) && !/F\s*\d/i.test(seg)) out.push(seg.replace(/[，,\s]*不影響(成像)?\s*$/, '') + '不影響成像');
+    else out.push(seg);
+  }
+  return out.join('、');
 }
 function sheetShortFn(t) {
   return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
     .replace(/[^、，,\n（(]+[（(]\s*([^()（）]+?)\s*[)）]/g, '$1').replace(/\s+(?=、|$)/g, '').trim();
 }
-function sheetShortAcc(t) { return String(t || '').replace(/\s*[（(]含扣環[)）]/g, ''); }
+// 標籤空間小：前後蓋、機身蓋、眼罩、熱靴蓋、防風罩這些小配件不印；「原廠電池」→「原電」、「原廠充電器」→「原充」；「（含扣環）」拿掉
+function sheetShortAcc(t) {
+  const SKIP = /^(鏡頭)?(前蓋|後蓋)$|機身蓋|眼罩|熱靴|防風罩|扣環/;
+  return String(t || '').replace(/\s*[（(]含扣環[)）]/g, '').split(/[、，,\n]+/).map(x => x.trim()).filter(x => x && !SKIP.test(x))
+    .map(x => x.replace(/^原廠電池$/, '原電').replace(/^原廠充電器$/, '原充')).join('、');
+}
 function adjustCond(cond, fnNote) {
   const note = String(fnNote || '').split(/\n/).filter((l) => !/[：:]\s*全數正常$/.test(l.trim()) && l.trim() !== '全數正常').join(' ')
     .replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '');
