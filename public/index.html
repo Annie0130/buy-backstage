@@ -281,7 +281,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
       <div style="font-size:15px;font-weight:700">💰 快速定價</div>
       <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
-        <option value="nop">還沒定價（最近 14 天）</option><option value="nopall">還沒定價（全部，含以前的）</option><option value="30">最近 30 天全部</option><option value="all">全部</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
+        <option value="nop">還沒定價（最近 14 天）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
@@ -1126,6 +1126,7 @@ function sheetCellsFor(r) {
 
 // ─── 快速定價 ───
 const priceSel = new Set();
+const PRICE_SINCE = '2026-12-04';   // 定價表從這天的收購開始列（以前的已經用 Excel 匯過銀豹了）
 function pricingRows() {
   const mode = (document.getElementById('price-filter') || {}).value || 'nop';
   const q = ((document.getElementById('price-q') || {}).value || '').trim().toLowerCase();
@@ -1133,6 +1134,7 @@ function pricingRows() {
   return allRecords.filter(r => {
     const f = r.fields;
     if (!String(f['器材一'] || '').trim()) return false;
+    if (String(f['交易日期'] || (r.createdTime || '').slice(0, 10)) < PRICE_SINCE) return false;   // 以前的不列
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
     const d = new Date(f['交易日期'] || r.createdTime || 0).getTime();
     const hidden = /^略過/.test(f['銀豹建檔'] || ''), repair = /^送修/.test(f['銀豹建檔'] || '');
@@ -1232,7 +1234,7 @@ function renderPricing() {
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;font-size:12px')}>${esc(c['供貨商'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;font-size:12px;white-space:nowrap')}>${pospalStateSel(r)}</td>
         <td class="pmsg" style="font-size:12px;white-space:nowrap;padding:5px 6px;border:1px solid var(--gray-200)"></td></tr>`;
-    }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="13" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="13" style="color:#8a96a5;padding:14px">🎉 最近 14 天沒有要定價的商品（以前的可以從選單切到「全部」）</td></tr>');
+    }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="13" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="13" style="color:#8a96a5;padding:14px">🎉 目前沒有要定價的商品（定價表只列 12/4 以後收購的）</td></tr>');
   priceCount();
   if (editingInline && !editInlineAttach(editingInline)) { editBox().classList.remove('edit-inline'); editingId = null; }
 }
