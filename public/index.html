@@ -1728,7 +1728,9 @@ function sheetShutter(v) {
 }
 // 有入塵的：標籤上補「不影響成像」（已經寫了就不重複）
 function sheetDustNote(t) {
-  t = String(t || ''); if (!/入塵/.test(t) || /不影響成像/.test(t)) return t;
+  // 「全數正常」不用印在標籤上
+  t = String(t || '').split(/\n|、/).map(x => x.trim()).filter(x => x && !/^(.*[：:])?\s*全數正常$/.test(x)).join('、');
+  if (!/入塵/.test(t) || /不影響成像/.test(t)) return t;
   return t.split(/(\n|、|，|,|\s\|\s)/).map(seg => /入塵/.test(seg) ? seg.replace(/\s+$/, '') + '，不影響成像' : seg).join('');
 }
 function sheetShortFn(t) {
