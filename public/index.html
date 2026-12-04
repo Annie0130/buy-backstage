@@ -1103,7 +1103,7 @@ function sheetCellsFor(r) {
     .map(l => l.replace(/^[^：]+：異常：/, '').replace(/^[^：]+：/, '').trim()).filter(Boolean).join('\n');
   // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
   const shutterField = [
-    warranty.startsWith('在保') ? warranty : '',
+    sheetWarranty(warranty),
     sheetShortAcc(f['配件清單'] || ''),
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
@@ -1791,6 +1791,12 @@ function showCustomerHistory(phone, name){
 // 銀豹匯入用：文字要短（會印在 tag 上）
 // 「感光元件入塵/發霉（F18 有入塵)」有寫備註就只留備註「F18 有入塵」；收購扣款「(扣NT$…)」拿掉；「相機背帶（含扣環）」→「相機背帶」
 // 快門數印在標籤上：只有數字客人看不懂 → 一律寫成「快門數：3200次」（多台就「快門數：3200次／1500次」）
+// 標籤上的保固：「在保（至2028-08-25）」→「保固至2028/8」（日不用）
+function sheetWarranty(w) {
+  w = String(w || ''); if (!w.startsWith('在保')) return '';
+  const m = w.match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})/);
+  return m ? `保固至${m[1]}/${Number(m[2])}` : '在保';
+}
 function sheetShutter(v) {
   const s = String(v || '').trim(); if (!s) return '';
   let nums = [...s.matchAll(/(\d[\d,]*)\s*次/g)].map(m => m[1]);
