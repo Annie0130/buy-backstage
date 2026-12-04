@@ -1776,7 +1776,7 @@ function sheetShutter(v) {
   const s = String(v || '').trim(); if (!s) return '';
   let nums = [...s.matchAll(/(\d[\d,]*)\s*次/g)].map(m => m[1]);
   if (!nums.length && /^[\d,\s]+$/.test(s)) nums = [s.replace(/\s/g, '')];
-  return nums.length ? '快門數' + nums.map(n => n.replace(/,/g, '') + '次').join('／') : s;
+  return nums.length ? '快門' + nums.map(n => n.replace(/,/g, '')).join('／') : s;   // 例：快門21000
 }
 // 有入塵的：標籤上補「不影響成像」；原本寫「不影響」的改成「不影響成像」不重複；寫了光圈（F18 有入塵）會影響成像，不補
 // 「全數正常」不用印在標籤上
