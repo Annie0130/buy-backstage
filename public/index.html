@@ -2710,7 +2710,7 @@ function buildCardHTML(d, accOverride) {
     {label:'原廠保', val: cardWarrantyHTML(d), empty: !d.mfgw},
     {label:'本店保', val: d.consign ? '<span class="lcard-fn-bad">寄賣・不保固</span>' : (d.shopw||'—')},
     {label:'來源', val: originText, empty: d.origin === '不影響'},
-    {label:'功能', val: cardFnHtml(d.fn), empty: !d.fn},
+    {label:'功能', val: cardFnHtml(cardFnWithHood(d)), empty: !cardFnWithHood(d)},
   ].filter(s => !s.empty);
   const nm = splitCardName(d.name);
   const specRows = specs.map(s =>
@@ -2932,9 +2932,9 @@ function recordToCardData(r) {
     .map(s => s.trim())
     .filter(s => s && !ALWAYS_ACC.some(a => s.includes(a)))
     .join('、');
-  // 鏡頭沒附遮光罩：卡片配件也寫「無遮光罩」
+  // 鏡頭本來應該有遮光罩但沒附：印卡時在「功能」那欄用紅字寫「無遮光罩」（配件勾選區不放）
   const cardIsLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && !/\+/.test(f['器材一'] || '') && /\d\s*mm/i.test(f['器材一'] || ''));
-  const accCard = (cardIsLens && !/遮光罩/.test(accRaw)) ? (accFiltered ? accFiltered + '、無遮光罩' : '無遮光罩') : accFiltered;
+  const noHood = cardIsLens && !/遮光罩/.test(accRaw);
 
   const mfgwRaw = f['原廠保固'] || '';
   let mfgwVal = '已過保';
@@ -2958,7 +2958,8 @@ function recordToCardData(r) {
       origin:  f['貨品來源'] || '公司貨',
       mfgw:    mfgwVal,
       shopw:   f['店保'] || '半年保固(180天)',
-      acc:     accCard,
+      acc:     accFiltered,
+      noHood:  noHood,
       fn:      fnClean,
       desc:    f['商品介紹'] || '',
       category: f['品類'] || '',
@@ -4331,6 +4332,12 @@ function posPreviewOne() {
 
 // ── 商品卡 ──
 // 印卡「功能」：正常的（全數正常、功能正常、選單語言）藍字，有問題的才紅字；一行一行判斷
+// 沒附遮光罩的鏡頭：功能那欄多一行「無遮光罩」（紅字），不寫進功能備註
+function cardFnWithHood(d) {
+  const fn = String(d.fn || '').trim();
+  if (!d.noHood || /遮光罩/.test(fn)) return fn;
+  return fn && fn !== '—' ? fn + '\n無遮光罩' : '無遮光罩';
+}
 function cardFnHtml(fn) {
   const lines = String(fn || '').split(/\n/).map(l => l.trim()).filter(Boolean);
   if (!lines.length) return '—';
