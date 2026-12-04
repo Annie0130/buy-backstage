@@ -281,7 +281,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
       <div style="font-size:15px;font-weight:700">💰 快速定價</div>
       <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
-        <option value="nop">還沒定價（最近 14 天）</option><option value="notin">📭 未入銀豹（含匯入失敗的）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
+        <option value="nop">還沒定價（最近 14 天）</option><option value="today">📅 今天收購的</option><option value="notin">📭 未入銀豹（含匯入失敗的）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
@@ -1141,6 +1141,7 @@ function pricingRows() {
     const hidden = /^略過/.test(f['銀豹建檔'] || ''), repair = /^送修/.test(f['銀豹建檔'] || '');
     if (mode === 'hidden') return hidden;
     if (mode === 'repair') return repair;
+    if (mode === 'today') return String(f['交易日期'] || (r.createdTime || '').slice(0, 10)) === todayIso();
     if (mode === 'notin') return ['', 'fail'].includes(pospalState(f['銀豹建檔']));
     if ((hidden || repair) && !priceSel.has(r.id)) return false;   // 移除的、送修中的不列（選單切過去看得到）   // 手動移除的不列（選「🙈 已移除的」看得到、可以改回來）
     if (mode === 'nop') return (!(Number(f['售價']) > 0) && d >= Date.now() - 14 * 864e5) || priceSel.has(r.id);   // 新貨；剛定好的先留在畫面上
