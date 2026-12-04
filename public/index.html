@@ -286,6 +286,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
       <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
+      <button onclick="pospalAttrSync()" title="把勾選商品的公/水、快門數欄、盒單（表格上看到的短版本）更新到銀豹，標籤重印就是新的文字；每件約 2 次 API" style="padding:7px 12px;background:#fff;border:1px solid #0d3b66;color:#0d3b66;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">🏷️ 更新銀豹標籤文字</button>
       <button onclick="markPospalIn()" title="自己用 Excel 匯進銀豹成功的：勾起來按這個，標成已建（匯入失敗的不要勾）" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">✓ 勾選的標已入銀豹</button>
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
@@ -1279,6 +1280,24 @@ async function pospalStateSet(id, val) {
 }
 function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
 function priceSelAll(on) { pricingRows().forEach(r => on ? priceSel.add(r.id) : priceSel.delete(r.id)); renderPricing(); }
+// 已經在銀豹的商品：把標籤用的欄位（公/水、快門數欄、盒單）改成表格上看到的版本
+async function pospalAttrSync() {
+  const recs = allRecords.filter(r => priceSel.has(r.id) && r.fields['序號']);
+  if (!recs.length) { alert('請先勾選要更新標籤文字的商品（要已經在銀豹裡的）'); return; }
+  if (!(await apiBudgetOk(recs.length * 2, `更新 ${recs.length} 件的銀豹標籤文字`))) return;
+  let ok = 0; const fails = [];
+  for (const [i, r] of recs.entries()) {
+    showToast(`更新銀豹標籤文字… ${i + 1}/${recs.length}`);
+    const c = sheetCellsFor(r) || {};
+    try {
+      const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'attrs', barcode: String(r.fields['序號']).trim(), cells: {'公水': c['公水'] || '', '快門數': c['快門數'] || '', '盒單': c['盒單'] || ''}})}, POSPAL_API);
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.ok) ok++; else { fails.push(`${r.fields['器材一']}（${r.fields['序號']}）：${d.msg || d.error || res.status}`); if (/次數用完/.test(d.msg || '')) break; }
+    } catch (e) { fails.push(`${r.fields['器材一']}：${e.message}`); }
+  }
+  pospalUsage();
+  alert(`✅ 已更新 ${ok} 件的銀豹標籤文字（到銀豹重印標籤就是新的）${fails.length ? `\n❌ 沒更新到 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}`);
+}
 // 自己用 Excel 匯入銀豹成功的：勾選的一次標成「已建（自己建）」
 async function markPospalIn() {
   const recs = allRecords.filter(r => priceSel.has(r.id) && ['', 'fail'].includes(pospalState(r.fields['銀豹建檔'])));

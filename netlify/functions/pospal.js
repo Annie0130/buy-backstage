@@ -185,6 +185,24 @@ export default async (req) => {
       return Response.json({ ok: false, msg: e.message });
     }
   }
+  // 只改銀豹商品的自定義欄位（公/水、快門數欄、盒單）：標籤文字改短後重印用
+  if (body && body.action === 'attrs') {
+    const barcode = String(body.barcode || '').trim(), cells = body.cells || {};
+    if (!barcode) return Response.json({ error: '缺條碼' }, { status: 400 });
+    try {
+      const set = {};
+      for (const [k, a] of Object.entries(attrMap())) if (k in cells) set[a] = String(cells[k] ?? '').slice(0, 200);
+      if (!Object.keys(set).length) return Response.json({ ok: false, msg: '沒有要改的欄位' });
+      const find = (bc) => call('productOpenApi/queryProductByBarcode', { barcode: bc }).catch((e) => { if (/次數用完/.test(e.message)) throw e; return null; });
+      let p = await find(barcode);
+      if ((!p || !p.uid) && /^0+\d/.test(barcode)) p = await find(barcode.replace(/^0+/, ''));
+      if (!p || !p.uid) return Response.json({ ok: false, msg: `銀豹裡沒有條碼 ${barcode}` });
+      await call('productOpenApi/updateProductInfo', { productInfo: { uid: big(p.uid), ...set } });
+      return Response.json({ ok: true });
+    } catch (e) {
+      return Response.json({ ok: false, msg: e.message });
+    }
+  }
   const items = Array.isArray(body && body.items) ? body.items : [];
   if (!items.length || items.length > 10) return Response.json({ error: '一次要 1～10 件' }, { status: 400 });
 
