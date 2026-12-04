@@ -1111,7 +1111,7 @@ function sheetCellsFor(r) {
     '分類': brand ? `${brand} ${isLens ? '鏡頭' : '相機'}` : (isLens ? '鏡頭' : '相機'),
     '條碼': String(f['序號'] || ''),
     '庫存量': 1,
-    '進貨價': f['收購總金額'] || '',
+    '進貨價': (Number(f['收購總金額']) || 0) + (Number(f['維修費用']) || 0) || '',   // 有送修的加上維修費用
     '銷售價': f['售價'] || '',
     '品牌': brand,
     '供貨商': f['進貨管道'] || '現場客人',
@@ -1218,7 +1218,7 @@ function renderPricing() {
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEdit('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;color:#6b6b63')}>${esc(c['條碼'] || '')}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}${Number(f['維修費用']) > 0 ? `<div style="font-size:11px;color:#b45309">含維修 ${Number(f['維修費用']).toLocaleString()}</div>` : ''}</td>
         <td ${TD}><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價" style="width:80px"
           onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['公水'] || '')}</td>
@@ -1244,11 +1244,21 @@ function pospalStateSel(r) {
 }
 async function pospalStateSet(id, val) {
   const rec = allRecords.find(x => x.id === id); if (!rec || val === 'api') return;
+  // 送修回來（從送修中改成別的）：先問維修費用，進貨價會加上去
+  let extra = {};
+  if (pospalState(rec.fields['銀豹建檔']) === 'repair' && val !== 'repair') {
+    const cur = Number(rec.fields['維修費用']) || 0;
+    const ans = prompt(`🔧 ${rec.fields['器材一']} 修好了\n維修花了多少錢？（銀豹進貨價會變成 收購 ${(Number(rec.fields['收購總金額']) || 0).toLocaleString()} ＋ 維修費用）\n沒有花錢就打 0`, cur ? String(cur) : '');
+    if (ans === null) { renderPricing(); return; }   // 按取消：不改
+    const n = parseInt(String(ans).replace(/[^\d]/g, '')) || 0;
+    extra = {'維修費用': n || null};
+  }
   const v = val === 'manual' ? '手動 ' + todayIso() : val === 'skip' ? '略過 ' + todayIso() : val === 'repair' ? '送修 ' + todayIso() : '';
   try {
-    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v || null}})});
+    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v || null, ...extra}})});
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error && (d.error.message || d.error)) || res.status); }
     rec.fields['銀豹建檔'] = v || undefined;
+    if ('維修費用' in extra) rec.fields['維修費用'] = extra['維修費用'] || undefined;
     if (val === 'skip' || val === 'repair') priceSel.delete(id);
     showToast(val === 'repair' ? '🔧 已標送修中：不會送到銀豹、不會放進匯入檔（修好後選單切到「🔧 送修中」改回「未建」）' : val === 'skip' ? '已從定價清單移除（選單切到「🙈 已移除的」可以改回來）' : val === 'manual' ? '已標成「已建」，送到銀豹會略過這件' : '已改回「未建」');
   } catch (e) { alert('❌ 沒改成功：' + e.message); }
@@ -1271,7 +1281,7 @@ async function priceSave(inp, next) {
     if (!res.ok) throw new Error((data.error && (data.error.message || data.error)) || ('HTTP ' + res.status));
     rec.fields['售價'] = num || undefined;
     if (num) { priceSel.add(id); tr.classList.add('saved'); tr.querySelector('input[type=checkbox]').checked = true; } else tr.classList.remove('saved');
-    const cost = Number(rec.fields['收購總金額']) || 0;
+    const cost = (Number(rec.fields['收購總金額']) || 0) + (Number(rec.fields['維修費用']) || 0);
     msg.textContent = num && cost && num <= cost ? '⚠️ 比成本低' : '✓ 已存'; msg.style.color = num && cost && num <= cost ? '#c0392b' : '#2b8a3e';
     priceCount(); goNext();
     if (oldNum > 0 && num > 0) afterPriceChange('收購紀錄', rec, oldNum, num);   // 改價：同步銀豹、新卡排隊
@@ -3697,6 +3707,7 @@ const EDIT_FIELDS = [
   {key:'器材二', label:'器材二', type:'text'},
   {key:'器材三', label:'器材三', type:'text'},
   {key:'收購總金額', label:'收購金額', type:'number'},
+  {key:'維修費用', label:'維修費用（送修花的錢；銀豹進貨價＝收購金額＋維修費用）', type:'number'},
   {key:'付款方式', label:'付款方式', type:'select', options:['現金','匯款']},
   {key:'配件清單', label:'配件清單', type:'textarea'},
   {key:'快門數', label:'快門數（純數字，例：5000）', type:'text'},
@@ -3774,6 +3785,7 @@ async function saveEdit(){
     if(!el) return;
     const val = el.value.trim();
     if(field.key==='收購總金額') fields[field.key] = parseInt(val)||0;
+    else if(field.key==='維修費用') fields[field.key] = val === '' ? null : (parseInt(val)||0);
     else if(field.key==='原廠保固'){
       const d = (document.getElementById('edit-保固到期')||{}).value || '';
       fields[field.key] = val==='在保' && d ? `在保（至${d}）` : val;
