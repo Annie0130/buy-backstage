@@ -272,6 +272,9 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
   </div>
 
   <!-- 快速定價：一頁打完售價（Enter 存檔跳下一件），再下載銀豹匯入檔 -->
+  <style>.edit-inline{max-width:none!important;max-height:none!important;border-radius:0!important;padding:14px 16px 16px!important;background:transparent!important}
+  .edit-inline #edit-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:0 16px}
+  .edit-inline #edit-fields>*{margin-bottom:10px}</style>
   <style>#view-price{width:min(1600px,calc(100vw - 32px));position:relative;left:50%;transform:translateX(-50%)}</style>
   <style>#price-list th,#price-list td{padding:7px 6px;border-bottom:1px solid var(--gray-100);vertical-align:middle;text-align:left}#price-list input.pp{width:96px;padding:6px 8px;border:1px solid var(--gray-200);border-radius:6px;font-size:14px;font-family:inherit}#price-list tr.saved input.pp{border-color:#2b8a3e;background:#f0faf3}</style>
   <div id="view-price" style="display:none;padding-bottom:60px">
@@ -1204,6 +1207,8 @@ function renderPricing() {
   checkPospalStatus();
   const el = document.getElementById('price-list');
   if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
+  const editingInline = editingId && document.getElementById('pr-edit-row') ? editingId : null;
+  if (editingInline) { const box = editBox(); document.getElementById('edit-modal').appendChild(box); }   // 先收回，畫完再放回去（打到一半的不會不見）
   const rows = pricingRows();
   const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString() : '—');
   // 跟銀豹匯入的 Excel 一樣的欄位，一眼看完不用點進去（只有售價可以在這裡打）
@@ -1215,7 +1220,7 @@ function renderPricing() {
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
         <td ${TD}><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;color:#6b6b63')}>${esc(String(f['交易日期'] || '').slice(5))}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEdit('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEditInline('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;color:#6b6b63')}>${esc(c['條碼'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}${Number(f['維修費用']) > 0 ? `<div style="font-size:11px;color:#b45309">含維修 ${Number(f['維修費用']).toLocaleString()}</div>` : ''}</td>
@@ -1229,6 +1234,7 @@ function renderPricing() {
         <td class="pmsg" style="font-size:12px;white-space:nowrap;padding:5px 6px;border:1px solid var(--gray-200)"></td></tr>`;
     }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="13" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="13" style="color:#8a96a5;padding:14px">🎉 最近 14 天沒有要定價的商品（以前的可以從選單切到「全部」）</td></tr>');
   priceCount();
+  if (editingInline && !editInlineAttach(editingInline)) { editBox().classList.remove('edit-inline'); editingId = null; }
 }
 // 銀豹欄狀態（手動改）：空白＝還沒建；日期＝送到銀豹建好的；「手動 日期」＝自己用 Excel／銀豹建了；「略過 日期」＝從定價清單移除
 function pospalState(v) { v = String(v || ''); return !v ? '' : /^略過/.test(v) ? 'skip' : /^送修/.test(v) ? 'repair' : /^手動/.test(v) ? 'manual' : 'api'; }
@@ -3773,7 +3779,31 @@ function openEdit(id){
 
 function closeEdit(){
   document.getElementById('edit-modal').style.display='none';
+  editInlineDetach();
   editingId = null;
+}
+// 定價頁的編輯：不跳視窗，直接在那一列下面展開（同一套欄位、同一個儲存）
+function editBox() { return document.getElementById('edit-fields').parentElement; }
+function editInlineDetach() {
+  const box = editBox(), modal = document.getElementById('edit-modal');
+  if (box.parentElement !== modal) { modal.appendChild(box); box.classList.remove('edit-inline'); }
+  const tr = document.getElementById('pr-edit-row'); if (tr) tr.remove();
+}
+function editInlineAttach(id) {
+  const row = document.getElementById('pr-' + id); if (!row) return false;
+  const tr = document.createElement('tr'); tr.id = 'pr-edit-row';
+  const td = document.createElement('td'); td.colSpan = 13; td.style.cssText = 'padding:0;border:2px solid #1565c0;background:#f5f9ff';
+  tr.appendChild(td); row.after(tr);
+  const box = editBox(); box.classList.add('edit-inline'); td.appendChild(box);
+  return true;
+}
+function openEditInline(id) {
+  if (editingId === id && document.getElementById('pr-edit-row')) { closeEdit(); return; }   // 再按一次＝收起來
+  editInlineDetach();
+  openEdit(id);
+  document.getElementById('edit-modal').style.display = 'none';
+  if (!editInlineAttach(id)) { document.getElementById('edit-modal').style.display = 'flex'; return; }
+  document.getElementById('pr-edit-row').scrollIntoView({block: 'nearest', behavior: 'smooth'});
 }
 
 async function saveEdit(){
