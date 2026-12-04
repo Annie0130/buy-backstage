@@ -1102,15 +1102,15 @@ function sheetCellsFor(r) {
   const fnNote = (f['功能備註'] || '').split('\n').map(l => sheetNoDup(l))
     .filter(l => l && !l.startsWith('[機身]') && !l.startsWith('[鏡頭]'))
     .map(l => l.replace(/^[^：]+：異常：/, '').replace(/^[^：]+：/, '').trim()).filter(Boolean).join('\n');
+  const isLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && /\d\s*mm|鏡頭/i.test(name.split('+')[0]));
   // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
   const shutterField = [
     sheetWarranty(warranty, (f['快門數'] || '') + '\n' + (f['功能備註'] || '')),
-    sheetShortAcc(f['配件清單'] || ''),
+    sheetLensAcc(f['配件清單'] || '', isLens),
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
   ].filter(Boolean).join('｜');
   const brand = SHEET_BRANDS.find(b => name.toLowerCase().includes(b.toLowerCase())) || (/^lumix/i.test(name) ? 'Panasonic' : '');
-  const isLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && /\d\s*mm|鏡頭/i.test(name.split('+')[0]));
   const origin = f['貨品來源'] || '';
   return {
     '商品名稱': name,
@@ -1835,6 +1835,12 @@ function sheetShortFn(t) {
     .replace(/[^、，,\n（(]+[（(]\s*([^()（）]+?)\s*[)）]/g, '$1').replace(/\s+(?=、|$)/g, '').trim();
 }
 // 標籤空間小：前後蓋、機身蓋、眼罩、熱靴蓋、防風罩這些小配件不印；「原廠電池」→「原電」、「原廠充電器」→「原充」；「（含扣環）」拿掉
+// 鏡頭沒附遮光罩：配件後面加「無遮光罩」（其他配件缺了不寫，標籤才不會太長）
+function sheetLensAcc(acc, isLens) {
+  const a = sheetShortAcc(acc);
+  if (!isLens || /遮光罩/.test(String(acc || ''))) return a;
+  return a ? a + '、無遮光罩' : '無遮光罩';
+}
 function sheetShortAcc(t) {
   const SKIP = /^(鏡頭)?(前蓋|後蓋)$|機身蓋|眼罩|熱靴|防風罩|扣環/;
   return String(t || '').replace(/\s*[（(]含扣環[)）]/g, '').split(/[、，,\n]+/).map(x => x.trim()).filter(x => x && !SKIP.test(x))
@@ -2926,6 +2932,9 @@ function recordToCardData(r) {
     .map(s => s.trim())
     .filter(s => s && !ALWAYS_ACC.some(a => s.includes(a)))
     .join('、');
+  // 鏡頭沒附遮光罩：卡片配件也寫「無遮光罩」
+  const cardIsLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && !/\+/.test(f['器材一'] || '') && /\d\s*mm/i.test(f['器材一'] || ''));
+  const accCard = (cardIsLens && !/遮光罩/.test(accRaw)) ? (accFiltered ? accFiltered + '、無遮光罩' : '無遮光罩') : accFiltered;
 
   const mfgwRaw = f['原廠保固'] || '';
   let mfgwVal = '已過保';
@@ -2949,7 +2958,7 @@ function recordToCardData(r) {
       origin:  f['貨品來源'] || '公司貨',
       mfgw:    mfgwVal,
       shopw:   f['店保'] || '半年保固(180天)',
-      acc:     accFiltered,
+      acc:     accCard,
       fn:      fnClean,
       desc:    f['商品介紹'] || '',
       category: f['品類'] || '',
