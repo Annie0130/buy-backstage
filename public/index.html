@@ -1214,7 +1214,7 @@ function renderPricing() {
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
         <td ${TD}><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;color:#6b6b63')}>${esc(String(f['交易日期'] || '').slice(5))}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEdit('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;color:#6b6b63')}>${esc(c['條碼'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}</td>
@@ -3812,6 +3812,7 @@ async function saveEdit(){
       if(idx>=0) allRecords[idx].fields = {...allRecords[idx].fields, ...fields};
       closeEdit();
       filterRecords();
+      if (document.getElementById('view-price').style.display !== 'none') renderPricing();   // 從定價頁點編輯的：表格馬上更新
       showToast('✅ 儲存成功！');
       if (idx >= 0 && '售價' in fields) afterPriceChange('收購紀錄', allRecords[idx], oldPriceE, fields['售價']);
     } else {
