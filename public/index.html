@@ -286,6 +286,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
       <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
+      <button onclick="priceCardPrint()" title="勾選的商品直接印卡（跟收購紀錄的批次印卡一樣，沒有商品介紹的會先讓 AI 補）" style="padding:7px 12px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">🖨️ 印卡（勾選的）</button>
       <button onclick="pospalAttrSync()" title="把勾選商品的公/水、快門數欄、盒單（表格上看到的短版本）更新到銀豹，標籤重印就是新的文字；每件約 2 次 API" style="padding:7px 12px;background:#fff;border:1px solid #0d3b66;color:#0d3b66;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">🏷️ 更新銀豹標籤文字</button>
       <button onclick="markPospalIn()" title="自己用 Excel 匯進銀豹成功的：勾起來按這個，標成已建（匯入失敗的不要勾）" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">✓ 勾選的標已入銀豹</button>
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
@@ -1279,6 +1280,14 @@ async function pospalStateSet(id, val) {
   renderPricing();
 }
 function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
+// 定價區直接印卡：用定價區勾的，不動收購紀錄那邊的勾選
+async function priceCardPrint() {
+  const recs = [...priceSel].map(id => allRecords.find(r => r.id === id)).filter(Boolean);
+  if (!recs.length) { alert('請先在定價區勾選要印卡的商品'); return; }
+  const noPrice = recs.filter(r => !(Number(r.fields['售價']) > 0));
+  if (noPrice.length && !confirm(`有 ${noPrice.length} 件還沒填售價（${noPrice.slice(0, 3).map(r => r.fields['器材一']).join('、')}${noPrice.length > 3 ? '…' : ''}），卡片上價格會是空的。\n\n還是要印嗎？`)) return;
+  try { await _printBasket({recs, pos: []}); } catch (e) { console.error(e); showPrintError(e); }
+}
 function priceSelAll(on) { pricingRows().forEach(r => on ? priceSel.add(r.id) : priceSel.delete(r.id)); renderPricing(); }
 // 已經在銀豹的商品：把標籤用的欄位（公/水、快門數欄、盒單）改成表格上看到的版本
 async function pospalAttrSync() {
