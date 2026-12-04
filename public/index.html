@@ -1098,7 +1098,7 @@ function sheetCellsFor(r) {
   const name = f['器材一'] || '';
   if (!name) return null;
   const warranty = f['原廠保固'] || '';
-  const fnNote = (f['功能備註'] || '').split('\n').map(l => l.trim())
+  const fnNote = (f['功能備註'] || '').split('\n').map(l => sheetNoDup(l))
     .filter(l => l && !l.startsWith('[機身]') && !l.startsWith('[鏡頭]'))
     .map(l => l.replace(/^[^：]+：異常：/, '').replace(/^[^：]+：/, '').trim()).filter(Boolean).join('\n');
   // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
@@ -1814,6 +1814,11 @@ function sheetDustNote(t) {
     else out.push(seg);
   }
   return out.join('、');
+}
+// 功能備註裡如果有人另外打了「保固：… / 配件：… / 快門：…」，標籤前面已經有了，不要重複
+function sheetNoDup(l) {
+  return String(l || '').split(/\s*[\/／]\s*(?=[^\/／：:]{1,6}[：:])/)
+    .filter(x => !/^\s*(保固|配件|快門數?|盒單|公\/?水)\s*[：:]/.test(x)).join(' / ').trim();
 }
 function sheetShortFn(t) {
   return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
