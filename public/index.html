@@ -281,11 +281,12 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
       <div style="font-size:15px;font-weight:700">💰 快速定價</div>
       <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
-        <option value="nop">還沒定價（最近 14 天）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
+        <option value="nop">還沒定價（最近 14 天）</option><option value="notin">📭 未入銀豹（含匯入失敗的）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
       <button onclick="priceExport()" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">📥 下載銀豹匯入檔</button>
+      <button onclick="markPospalIn()" title="自己用 Excel 匯進銀豹成功的：勾起來按這個，標成已建（匯入失敗的不要勾）" style="padding:7px 12px;background:#fff;border:1px solid #2b8a3e;color:#2b8a3e;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit">✓ 勾選的標已入銀豹</button>
       <button onclick="priceFromPos()" style="padding:7px 12px;background:#fff;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」把售價補回來">↩️ 從 POS 庫存帶入售價</button>
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
       <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
@@ -1140,6 +1141,7 @@ function pricingRows() {
     const hidden = /^略過/.test(f['銀豹建檔'] || ''), repair = /^送修/.test(f['銀豹建檔'] || '');
     if (mode === 'hidden') return hidden;
     if (mode === 'repair') return repair;
+    if (mode === 'notin') return ['', 'fail'].includes(pospalState(f['銀豹建檔']));
     if ((hidden || repair) && !priceSel.has(r.id)) return false;   // 移除的、送修中的不列（選單切過去看得到）   // 手動移除的不列（選「🙈 已移除的」看得到、可以改回來）
     if (mode === 'nop') return (!(Number(f['售價']) > 0) && d >= Date.now() - 14 * 864e5) || priceSel.has(r.id);   // 新貨；剛定好的先留在畫面上
     if (mode === 'nopall') return !(Number(f['售價']) > 0) || priceSel.has(r.id);
@@ -1224,7 +1226,8 @@ function renderPricing() {
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;color:#6b6b63')}>${esc(String(f['交易日期'] || '').slice(5))}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEditInline('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;color:#6b6b63')}>${esc(c['條碼'] || '')}</td>
+        <td ${TD}><input class="psn" type="text" data-id="${r.id}" value="${esc(f['序號'] || '')}" placeholder="序號" style="width:96px;padding:5px 6px;border:1px solid var(--gray-200);border-radius:6px;font-size:12px;font-family:inherit"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" onblur="serialSave(this)"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}${Number(f['維修費用']) > 0 ? `<div style="font-size:11px;color:#b45309">含維修 ${Number(f['維修費用']).toLocaleString()}</div>` : ''}</td>
         <td ${TD}><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價" style="width:80px"
           onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
@@ -1239,19 +1242,20 @@ function renderPricing() {
   if (editingInline && !editInlineAttach(editingInline)) { editBox().classList.remove('edit-inline'); editingId = null; }
 }
 // 銀豹欄狀態（手動改）：空白＝還沒建；日期＝送到銀豹建好的；「手動 日期」＝自己用 Excel／銀豹建了；「略過 日期」＝從定價清單移除
-function pospalState(v) { v = String(v || ''); return !v ? '' : /^略過/.test(v) ? 'skip' : /^送修/.test(v) ? 'repair' : /^手動/.test(v) ? 'manual' : 'api'; }
+function pospalState(v) { v = String(v || ''); return !v ? '' : /^失敗/.test(v) ? 'fail' : /^略過/.test(v) ? 'skip' : /^送修/.test(v) ? 'repair' : /^手動/.test(v) ? 'manual' : 'api'; }
 function pospalStateSel(r) {
   const v = String(r.fields['銀豹建檔'] || ''), st = pospalState(v);
-  const color = st === 'skip' ? '#8a96a5' : st === 'repair' ? '#b45309' : st ? '#2b8a3e' : '#6b6b63';
+  const color = st === 'fail' ? '#c0392b' : st === 'skip' ? '#8a96a5' : st === 'repair' ? '#b45309' : st ? '#2b8a3e' : '#6b6b63';
   return `<select onchange="pospalStateSet('${r.id}', this.value)" title="${esc(v)}" style="font-size:12px;color:${color};border:1px solid var(--gray-200);border-radius:6px;padding:2px 4px;font-family:inherit;background:#fff">
+    ${st === 'fail' ? `<option value="fail" selected>❌ 沒建成功</option>` : ''}
     <option value="" ${!st ? 'selected' : ''}>未建</option>
     ${st === 'api' ? `<option value="api" selected>✓ 已建 ${esc(v.slice(5, 10))}</option>` : ''}
     <option value="manual" ${st === 'manual' ? 'selected' : ''}>✓ 已建（自己建）</option>
     <option value="repair" ${st === 'repair' ? 'selected' : ''}>🔧 送修中${st === 'repair' ? ' ' + esc(v.slice(8, 13)) : ''}</option>
-    <option value="skip" ${st === 'skip' ? 'selected' : ''}>🙈 移除</option></select>`;
+    <option value="skip" ${st === 'skip' ? 'selected' : ''}>🙈 移除</option></select>${st === 'fail' ? `<div style="font-size:11px;color:#c0392b;white-space:normal;max-width:220px;margin-top:3px">${esc(v.replace(/^失敗\s*\d{4}-\d{2}-\d{2}\s*[：:]?\s*/, ''))}</div>` : ''}`;
 }
 async function pospalStateSet(id, val) {
-  const rec = allRecords.find(x => x.id === id); if (!rec || val === 'api') return;
+  const rec = allRecords.find(x => x.id === id); if (!rec || val === 'api' || val === 'fail') return;
   // 送修回來（從送修中改成別的）：先問維修費用，進貨價會加上去
   let extra = {};
   if (pospalState(rec.fields['銀豹建檔']) === 'repair' && val !== 'repair') {
@@ -1274,6 +1278,43 @@ async function pospalStateSet(id, val) {
 }
 function priceCount() { const c = document.getElementById('price-count'); if (c) c.textContent = priceSel.size ? `已勾 ${priceSel.size} 件` : ''; }
 function priceSelAll(on) { pricingRows().forEach(r => on ? priceSel.add(r.id) : priceSel.delete(r.id)); renderPricing(); }
+// 自己用 Excel 匯入銀豹成功的：勾選的一次標成「已建（自己建）」
+async function markPospalIn() {
+  const recs = allRecords.filter(r => priceSel.has(r.id) && ['', 'fail'].includes(pospalState(r.fields['銀豹建檔'])));
+  if (!recs.length) { alert('請先勾選已經匯進銀豹的商品（已經標過的不用再勾）'); return; }
+  if (!confirm(`把這 ${recs.length} 件標成「已入銀豹」嗎？\n（匯入失敗的請先取消勾選，它們會留在「📭 未入銀豹」）\n\n${recs.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}`).join('\n')}${recs.length > 8 ? '\n…' : ''}`)) return;
+  const v = '手動 ' + todayIso();
+  let ok = 0;
+  for (const r of recs) {
+    try {
+      const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v}})});
+      if (res.ok) { r.fields['銀豹建檔'] = v; priceSel.delete(r.id); ok++; }
+    } catch (e) {}
+  }
+  renderPricing();
+  showToast(`✓ 已標 ${ok} 件已入銀豹${ok < recs.length ? `，${recs.length - ok} 件沒標成功（再按一次）` : ''}`);
+}
+// 定價表直接改序號（條碼重複匯不進銀豹時改這裡）
+async function serialSave(inp) {
+  const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
+  const v = String(inp.value).trim(), old = String(rec.fields['序號'] || '');
+  const msg = inp.closest('tr').querySelector('.pmsg');
+  if (v === old) return;
+  if (!v) { inp.value = old; alert('序號不能空白'); return; }
+  const dup = allRecords.find(x => x.id !== id && String(x.fields['序號'] || '').trim().replace(/^0+/, '').toUpperCase() === v.replace(/^0+/, '').toUpperCase());
+  if (dup && !confirm(`收購紀錄裡已經有序號 ${v}：${dup.fields['器材一'] || ''}\n還是要改嗎？`)) { inp.value = old; return; }
+  const fields = {'序號': v};
+  if (pospalState(rec.fields['銀豹建檔']) === 'fail') fields['銀豹建檔'] = null;   // 改了序號：上次的失敗清掉，可以再送
+  msg.textContent = '存檔中…'; msg.style.color = '#8a96a5';
+  try {
+    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields})});
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((d.error && (d.error.message || d.error)) || res.status);
+    rec.fields['序號'] = v; if ('銀豹建檔' in fields) rec.fields['銀豹建檔'] = undefined;
+    msg.textContent = '✓ 序號已改'; msg.style.color = '#2b8a3e';
+    if ('銀豹建檔' in fields) renderPricing();
+  } catch (e) { inp.value = old; msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
+}
 async function priceSave(inp, next) {
   const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
   const tr = inp.closest('tr'), msg = tr.querySelector('.pmsg');
@@ -1300,9 +1341,10 @@ const POSPAL_API = '/.netlify/functions/pospal';
 async function pospalSend() {
   const recs = allRecords.filter(r => priceSel.has(r.id) && !/^送修/.test(r.fields['銀豹建檔'] || ''));   // 送修中的不送
   if (!recs.length) { alert('請先勾選要送到銀豹的商品（定好售價會自動勾起來）'); return; }
-  const done = recs.filter(r => r.fields['銀豹建檔']);
-  const noPrice = recs.filter(r => !r.fields['銀豹建檔'] && !(Number(r.fields['售價']) > 0));
-  const todo = recs.filter(r => !r.fields['銀豹建檔'] && Number(r.fields['售價']) > 0);
+  const notIn = r => ['', 'fail'].includes(pospalState(r.fields['銀豹建檔']));   // 還沒建、或上次沒建成功的
+  const done = recs.filter(r => !notIn(r));
+  const noPrice = recs.filter(r => notIn(r) && !(Number(r.fields['售價']) > 0));
+  const todo = recs.filter(r => notIn(r) && Number(r.fields['售價']) > 0);
   if (!todo.length) { alert(done.length ? '勾選的都已經建過銀豹了（✓）' : '勾選的都還沒填售價'); return; }
   const note = [done.length ? `${done.length} 件已經建過，略過` : '', noPrice.length ? `${noPrice.length} 件還沒填售價，略過` : ''].filter(Boolean).join('、');
   if (!confirm(`要把 ${todo.length} 件建進銀豹嗎？${note ? '\n（' + note + '）' : ''}\n\n${todo.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}　NT$${r.fields['售價']}`).join('\n')}${todo.length > 8 ? '\n…' : ''}`)) return;
@@ -1325,7 +1367,14 @@ async function pospalSend() {
         r.fields['銀豹建檔'] = today;
         adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': today}})}).catch(() => {});
         if (res.warn) warns.push(`${r.fields['器材一']}：${res.warn}`);
-      } else fails.push(`${r.fields['器材一']}：${res.msg}`);
+      } else {
+        fails.push(`${r.fields['器材一']}：${res.msg}`);
+        if (!/次數用完/.test(res.msg || '')) {   // 記下來：選單切「📭 未入銀豹」看得到，改好序號可以再送
+          const v = `失敗 ${today}：${String(res.msg || '').slice(0, 120)}`;
+          r.fields['銀豹建檔'] = v;
+          adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v}})}).catch(() => {});
+        }
+      }
     }
     if (fails.some(f => /次數用完/.test(f))) break;
   }
