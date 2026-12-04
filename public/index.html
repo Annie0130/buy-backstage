@@ -272,6 +272,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
   </div>
 
   <!-- 快速定價：一頁打完售價（Enter 存檔跳下一件），再下載銀豹匯入檔 -->
+  <style>#view-price{width:min(1600px,calc(100vw - 32px));position:relative;left:50%;transform:translateX(-50%)}</style>
   <style>#price-list th,#price-list td{padding:7px 6px;border-bottom:1px solid var(--gray-100);vertical-align:middle;text-align:left}#price-list input.pp{width:96px;padding:6px 8px;border:1px solid var(--gray-200);border-radius:6px;font-size:14px;font-family:inherit}#price-list tr.saved input.pp{border-color:#2b8a3e;background:#f0faf3}</style>
   <div id="view-price" style="display:none;padding-bottom:60px">
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
@@ -1204,20 +1205,28 @@ function renderPricing() {
   if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
   const rows = pricingRows();
   const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString() : '—');
-  el.innerHTML = `<tr style="background:var(--gray-50);font-size:12px;color:#6b6b63"><th><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th>收購日</th><th>商品</th><th>序號</th><th>成本</th><th>售價</th><th>銀豹</th><th></th></tr>`
+  // 跟銀豹匯入的 Excel 一樣的欄位，一眼看完不用點進去（只有售價可以在這裡打）
+  const TH = 'style="padding:6px 6px;border:1px solid var(--gray-200);white-space:nowrap;text-align:left"';
+  const TD = 'style="padding:5px 6px;border:1px solid var(--gray-200);vertical-align:top"';
+  el.innerHTML = `<tr style="background:#e8f0e3;font-size:12px;color:#3d4a35"><th ${TH}><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th ${TH}>收購日</th><th ${TH}>商品名稱</th><th ${TH}>分類</th><th ${TH}>條碼</th><th ${TH}>進貨價</th><th ${TH}>銷售價</th><th ${TH}>公/水</th><th ${TH}>快門數（保固｜配件｜快門｜備註）</th><th ${TH}>盒單</th><th ${TH}>供貨商</th><th ${TH}>銀豹</th><th ${TH}></th></tr>`
     + rows.slice(0, 300).map((r, i) => {
-      const f = r.fields;
+      const f = r.fields, c = sheetCellsFor(r) || {};
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
-        <td><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
-        <td style="white-space:nowrap;color:#6b6b63">${esc(String(f['交易日期'] || '').slice(5))}</td>
-        <td>${esc(f['器材一'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
-        <td style="color:#6b6b63">${esc(f['序號'] || '')}</td>
-        <td style="white-space:nowrap">${money(f['收購總金額'])}</td>
-        <td><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價"
+        <td ${TD}><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;color:#6b6b63')}>${esc(String(f['交易日期'] || '').slice(5))}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;color:#6b6b63')}>${esc(c['條碼'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${money(c['進貨價'])}</td>
+        <td ${TD}><input class="pp" type="text" inputmode="numeric" data-id="${r.id}" data-i="${i}" value="${Number(f['售價']) > 0 ? f['售價'] : ''}" placeholder="售價" style="width:80px"
           onkeydown="if(event.key==='Enter'){event.preventDefault();priceSave(this,true)}" onblur="priceSave(this,false)"></td>
-        <td style="font-size:12px;white-space:nowrap">${pospalStateSel(r)}</td>
-        <td class="pmsg" style="font-size:12px;white-space:nowrap"></td></tr>`;
-    }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="8" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="8" style="color:#8a96a5;padding:14px">🎉 最近 14 天沒有要定價的商品（以前的可以從選單切到「全部」）</td></tr>');
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['公水'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:200px;max-width:320px;font-size:12px;white-space:pre-wrap')}>${esc(c['快門數'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;font-size:12px')}>${esc(c['盒單'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;font-size:12px')}>${esc(c['供貨商'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;font-size:12px;white-space:nowrap')}>${pospalStateSel(r)}</td>
+        <td class="pmsg" style="font-size:12px;white-space:nowrap;padding:5px 6px;border:1px solid var(--gray-200)"></td></tr>`;
+    }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="13" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="13" style="color:#8a96a5;padding:14px">🎉 最近 14 天沒有要定價的商品（以前的可以從選單切到「全部」）</td></tr>');
   priceCount();
 }
 // 銀豹欄狀態（手動改）：空白＝還沒建；日期＝送到銀豹建好的；「手動 日期」＝自己用 Excel／銀豹建了；「略過 日期」＝從定價清單移除
