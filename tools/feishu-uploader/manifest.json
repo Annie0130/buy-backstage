@@ -1,6 +1,6 @@
 {
- "version": "20261205-1701",
- "note": "沒有黑畫面時提示檔名分組",
+ "version": "20261205-1705",
+ "note": "沒有黑畫面也可以：控制台預覽頁手動分組",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "0fda3f0b2b29641243234fc8e41e158c1b5d45e792d306e9f40e9fb5abed7e19"
+   "sha256": "5e7c1873350e7b95cd37b86f38dfff18d63fe369bedb182d8c05dc5196433447"
   },
   {
    "path": "使用說明.txt",
