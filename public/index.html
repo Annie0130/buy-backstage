@@ -1106,7 +1106,7 @@ function sheetCellsFor(r) {
   // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
   const shutterField = [
     sheetWarranty(warranty, (f['快門數'] || '') + '\n' + (f['功能備註'] || '')),
-    sheetLensAcc(f['配件清單'] || '', isLens),
+    sheetLensAcc(f['配件清單'] || '', isLens && !/遮光罩/.test(f['功能備註'] || '')),   // 功能備註自己寫了無遮光罩就不再加
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
   ].filter(Boolean).join('｜');
@@ -1850,7 +1850,7 @@ function sheetDustNote(t) {
 // 功能備註裡如果有人另外打了「保固：… / 配件：… / 快門：…」，標籤前面已經有了，不要重複
 function sheetNoDup(l) {
   return String(l || '').split(/\s*[\/／]\s*(?=[^\/／：:]{1,6}[：:])/)
-    .filter(x => !/^\s*(保固|配件|快門數?|盒單|公\/?水)\s*[：:]/.test(x)).join(' / ').trim();
+    .filter(x => !/^\s*(保固|配件|快門數?|盒單|公\/?水|備註)\s*[：:]/.test(x)).join(' / ').trim();
 }
 function sheetShortFn(t) {
   return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
@@ -3890,8 +3890,9 @@ function openEdit(id){
     
     // 快門數：從整串格式解析出純數字
     if(field.key==='快門數'){
-      const m = val.match(/快門：(\d+)次/);
-      val = m ? m[1] : val.replace(/[^0-9]/g,'');
+      // 舊版會存成「保固：… / 配件：… / 快門：5000次 / 備註：…」：只取快門那段的數字，其他（日期）不要混進來
+      const m = String(val).match(/快門數?\s*[：:]?\s*([\d,]+)\s*次?/);
+      val = m ? m[1].replace(/,/g,'') : (/[：:]/.test(val) ? '' : String(val).replace(/[^0-9]/g,''));
     }
     
     let input = '';
@@ -3971,20 +3972,8 @@ async function saveEdit(){
     }
     else if(field.key==='品類') fields[field.key] = val || null;
     else if(field.key==='快門數'){
-      // 重新組合快門數欄位格式
-      const record = allRecords.find(r=>r.id===editingId);
-      const f = record?.fields||{};
-      const oldShutter = f['快門數']||'';
-      // 保留原本的保固/配件/備註部分，只更新快門數字
-      const warranty = f['原廠保固']||'';
-      const acc = f['配件清單']||'';
-      const fnNote = (f['功能備註']||'').split('\n').filter(l=>!l.startsWith('[機身]')&&!l.startsWith('[鏡頭]')).map(l=>l.replace(/^[^：]+：異常：/,'').replace(/^[^：]+：/,'').trim()).filter(Boolean).join('\n');
-      fields[field.key] = [
-        warranty ? '保固：'+warranty : '',
-        acc ? '配件：'+acc : '',
-        val ? '快門：'+val+'次' : '',
-        fnNote ? '備註：'+fnNote : '',
-      ].filter(Boolean).join(' / ');
+      // 快門數欄只存數字（以前會把保固/配件/備註也組進來，標籤就重複）
+      fields[field.key] = val.replace(/[^0-9]/g,'');
     }
     else fields[field.key] = val;
   });
