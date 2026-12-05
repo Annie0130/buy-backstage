@@ -281,7 +281,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 8px">
       <div style="font-size:15px;font-weight:700">💰 快速定價</div>
       <select id="price-filter" onchange="renderPricing()" style="padding:6px 8px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit">
-        <option value="nop">還沒定價（最近 14 天）</option><option value="today">📅 今天收購的</option><option value="notin">📭 未入銀豹（含匯入失敗的）</option><option value="nopall">還沒定價（全部）</option><option value="30">最近 30 天全部</option><option value="all">全部（12/4 起）</option><option value="repair">🔧 送修中</option><option value="hidden">🙈 已移除的</option>
+        <option value="today">當日收購</option><option value="notin" selected>未入銀豹（含匯入失敗）</option><option value="repair">維修中</option><option value="hidden">已移除</option><option value="all">全部（用下面日期查）</option>
       </select>
       <input id="price-q" oninput="renderPricing()" placeholder="搜尋名稱或序號" style="padding:6px 10px;border:1px solid var(--gray-200);border-radius:7px;font-size:12px;font-family:inherit;min-width:150px">
       <button onclick="pospalSend()" style="padding:7px 14px;background:#0d3b66;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">📤 送到銀豹（勾選的）</button>
@@ -296,6 +296,20 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <button onclick="dailyCheckTest()" style="padding:5px 10px;background:#fff;border:1px solid #1971c2;color:#1971c2;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="馬上比對一次：今天＋昨天開的保固書，POS 有沒有結帳（不傳 LINE，用約 2 次銀豹 API）">🧪 測試每日核對</button>
       <button onclick="lineTest()" style="padding:5px 10px;background:#fff;border:1px solid #06c755;color:#06893a;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="傳一則測試訊息到店裡 LINE 群組">📨 測試 LINE 群組</button>
     </div>
+    <!-- 定價區的日期查詢（跟收購紀錄一樣）：跟上面的選單一起篩 -->
+    <div style="display:flex;gap:8px;align-items:center;margin:4px 0 8px;flex-wrap:wrap">
+      <button onclick="priceSetToday()" style="background:var(--black);border:1px solid var(--black);border-radius:var(--radius-sm);padding:7px 16px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;font-family:inherit;white-space:nowrap">📅 今天</button>
+      <div style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius-sm);padding:6px 12px">
+        <span style="font-size:12px;color:var(--gray-600);white-space:nowrap">從</span>
+        <input type="date" id="price-from" onchange="priceMonth='all';renderPricing()" style="border:none;font-size:13px;color:var(--black);font-family:inherit;outline:none;cursor:pointer">
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--gray-200);border-radius:var(--radius-sm);padding:6px 12px">
+        <span style="font-size:12px;color:var(--gray-600);white-space:nowrap">到</span>
+        <input type="date" id="price-to" onchange="priceMonth='all';renderPricing()" style="border:none;font-size:13px;color:var(--black);font-family:inherit;outline:none;cursor:pointer">
+      </div>
+      <button onclick="priceClearDate()" style="background:var(--gray-100);border:1px solid var(--gray-200);border-radius:var(--radius-sm);padding:7px 14px;font-size:12px;font-weight:600;color:var(--gray-600);cursor:pointer;font-family:inherit">清除</button>
+    </div>
+    <div class="month-tabs" id="price-month-tabs"></div>
     <div style="font-size:12px;color:#8a96a5;margin-bottom:8px">售價打好按 <b>Enter</b> 就存檔、自動跳到下一件（點別的地方也會存）。存好的會自動勾起來，打完按「📤 送到銀豹」直接建進銀豹（建過的會標 ✓，不會重複建）；銀豹 API 不能用時，按「📥 下載銀豹匯入檔」手動匯入。</div>
     <div style="overflow-x:auto"><table id="price-list" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
   </div>
@@ -1130,8 +1144,21 @@ function sheetCellsFor(r) {
 // ─── 快速定價 ───
 const priceSel = new Set();
 const PRICE_SINCE = '2026-12-04';   // 定價表從這天的收購開始列（以前的已經用 Excel 匯過銀豹了）
+// 日期查詢：今天／從到／月份
+let priceMonth = 'all';
+function priceSetToday() { const t = todayIso(); document.getElementById('price-from').value = t; document.getElementById('price-to').value = t; priceMonth = 'all'; renderPricing(); }
+function priceClearDate() { document.getElementById('price-from').value = ''; document.getElementById('price-to').value = ''; priceMonth = 'all'; renderPricing(); }
+function priceSetMonth(m) { priceMonth = m; document.getElementById('price-from').value = ''; document.getElementById('price-to').value = ''; renderPricing(); }
+function priceMonthTabs() {
+  const el = document.getElementById('price-month-tabs'); if (!el) return;
+  const months = new Set();
+  allRecords.forEach(r => { const d = String(r.fields['交易日期'] || (r.createdTime || '').slice(0, 10)); if (d >= PRICE_SINCE) months.add(d.slice(0, 7)); });
+  const tab = (m, label) => `<div class="month-tab ${priceMonth === m ? 'active' : ''}" onclick="priceSetMonth('${esc(m)}')">${esc(label)}</div>`;
+  el.innerHTML = tab('all', '全部') + [...months].sort().reverse().map(m => tab(m, m.replace('-', ' 年 ') + ' 月')).join('');
+}
 function pricingRows() {
-  const mode = (document.getElementById('price-filter') || {}).value || 'nop';
+  const mode = (document.getElementById('price-filter') || {}).value || 'notin';
+  const dFrom = (document.getElementById('price-from') || {}).value || '', dTo = (document.getElementById('price-to') || {}).value || '';
   const q = ((document.getElementById('price-q') || {}).value || '').trim().toLowerCase();
   const since = Date.now() - 30 * 864e5;
   return allRecords.filter(r => {
@@ -1141,6 +1168,10 @@ function pricingRows() {
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
     const d = new Date(f['交易日期'] || r.createdTime || 0).getTime();
     const hidden = /^略過/.test(f['銀豹建檔'] || ''), repair = /^送修/.test(f['銀豹建檔'] || '');
+    const day = String(f['交易日期'] || (r.createdTime || '').slice(0, 10));
+    if (dFrom && day < dFrom) return false;
+    if (dTo && day > dTo) return false;
+    if (priceMonth !== 'all' && day.slice(0, 7) !== priceMonth) return false;
     if (mode === 'hidden') return hidden;
     if (mode === 'repair') return repair;
     if (mode === 'today') return String(f['交易日期'] || (r.createdTime || '').slice(0, 10)) === todayIso();
@@ -1214,6 +1245,7 @@ function renderPricing() {
   checkPospalStatus();
   const el = document.getElementById('price-list');
   if (!allRecords.length) { el.innerHTML = '<tr><td style="color:#8a96a5">收購紀錄還在載入中…</td></tr>'; return; }
+  priceMonthTabs();
   const editingInline = editingId && document.getElementById('pr-edit-row') ? editingId : null;
   if (editingInline) { const box = editBox(); document.getElementById('edit-modal').appendChild(box); }   // 先收回，畫完再放回去（打到一半的不會不見）
   const rows = pricingRows();
