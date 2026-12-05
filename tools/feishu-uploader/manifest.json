@@ -1,6 +1,6 @@
 {
- "version": "20261205-1649",
- "note": "照片檔名開頭是序號就照檔名分組，不用拍黑畫面",
+ "version": "20261205-1701",
+ "note": "沒有黑畫面時提示檔名分組",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "d3a2bd4d2ecfb416b624e7bf8ff7556f07a446c07eca561af60496402e409e49"
+   "sha256": "0fda3f0b2b29641243234fc8e41e158c1b5d45e792d306e9f40e9fb5abed7e19"
   },
   {
    "path": "使用說明.txt",
