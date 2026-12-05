@@ -2178,17 +2178,29 @@ async function photosMain() {
     }
   }
   if (byFileName) console.log('（檔名開頭是序號：照檔名分組，不用黑畫面）');
+  // 沒有黑畫面、檔名也沒有序號：控制台裡可以手動分（照片全部先放「未分組」，選起來放到對的商品）
+  let manualMode = false;
   if (!byFileName && !blacks && rows.length > 1) {
-    console.log('⚠️ 照片裡沒有找到黑畫面，沒辦法分組。請每拍完一件商品，蓋上鏡頭蓋拍 1 張全黑，再跑一次。');
-    console.log('   或把照片檔名改成「序號_第幾張」（例：08771_1.jpg），就會照檔名分組、不用黑畫面。');
-    console.log('   目前的檔名例如：' + ok.slice(0, 5).map((it) => it.file).join('、'));
-    console.log('   （收件匣的照片都沒有動）');
-    return false;
+    if (!process.env.PANEL) {
+      console.log('⚠️ 照片裡沒有找到黑畫面、檔名也沒有序號，沒辦法自動分組。');
+      console.log('   三種做法擇一：');
+      console.log('   ① 打開「★控制台」按「🚀 一鍵上架」：預覽頁可以自己把照片選起來放到對的商品（不用黑畫面、不用改檔名）');
+      console.log('   ② 把照片檔名改成「序號_第幾張」（例：08771_1.jpg）');
+      console.log('   ③ 每拍完一件商品，蓋上鏡頭蓋拍 1 張全黑');
+      console.log('   目前的檔名例如：' + ok.slice(0, 5).map((it) => it.file).join('、'));
+      console.log('   （收件匣的照片都沒有動）');
+      return false;
+    }
+    manualMode = true;
+    console.log('（沒有黑畫面、檔名也沒有序號：照片先全部放「未分組」，請在預覽頁選起來放到對的商品）');
   }
   // 依黑畫面分組（連續好幾張黑的算一個分隔；最前面的黑畫面忽略）
   const groups = [];
   let trashItems = items.filter((it) => it.black);
-  if (byFileName) {
+  if (manualMode) {
+    rows.forEach(() => groups.push([]));
+    trashItems = ok.slice();   // 全部先放「未分組／不要」
+  } else if (byFileName) {
     rows.forEach((_, i) => groups.push(ok.filter((it) => it.row === i)));
     trashItems = ok.filter((it) => it.row === undefined);   // 檔名對不到序號的：先放「不要」，可以在預覽頁拖回去
   } else {
@@ -2200,7 +2212,7 @@ async function photosMain() {
     }
     if (cur.length) groups.push(cur);
   }
-  const isOdd = (g, i) => { if (byFileName && !g.length) return false; const [a, b] = expectedPhotos(rows[i]); return g.length < a || g.length > b; };
+  const isOdd = (g, i) => { if ((byFileName || manualMode) && !g.length) return false; const [a, b] = expectedPhotos(rows[i]); return g.length < a || g.length > b; };
   const oddGroups = groups.map((g, i) => (isOdd(g, i) ? i : -1)).filter((i) => i >= 0);
 
   // 預覽頁
@@ -2208,7 +2220,8 @@ async function photosMain() {
   const warns = [];
   if (byFileName && trashItems.length) warns.push(`⚠️ 有 ${trashItems.length} 張檔名對不到序號（${trashItems.slice(0, 5).map((it) => esc(it.file)).join('、')}${trashItems.length > 5 ? '…' : ''}），先放在「不要」，要用的請拉回對的商品。`);
   if (byFileName && rows.some((r) => r._byName)) warns.push(`ℹ️ ${rows.filter((r) => r._byName).map((r) => esc(r['條碼'])).join('、')} 不在拍照清單裡（沒標記上架，或 POS 庫存讀不到），照樣會放進 商品照片\\序號 資料夾。`);
-  if (!byFileName && groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
+  if (manualMode) warns.push(`🖐️ 沒有黑畫面、檔名也沒有序號，照片都先放在最下面「不要」那區。請照順序點選照片（按住 Shift 點第一張和最後一張可以一次選一段），上面選「放到：哪一件商品」。分好再按「✅ 分組正確」。沒分到的照片不會用到、也不會刪掉。`);
+  if (!byFileName && !manualMode && groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
   if (oddGroups.length) warns.push(`⚠️ 第 ${oddGroups.map((i) => i + 1).join('、')} 組張數不對（相機應該 ${countText(PHOTO_COUNT.camera)}、鏡頭 ${countText(PHOTO_COUNT.lens)}，全新品 1 張也可以），可能漏拍、多拍，或順序跟清單不一樣，請檢查。確定沒問題還是可以按「分組正確」照樣上架。`);
   const warn = warns.join('<br>');
   // 預覽頁（可以手動調整：每張照片選「放到第幾組／不要」、設為主圖；在控制台按「分組正確」會照調整後的結果）
