@@ -81,7 +81,6 @@ async function createOne(cells, cats, sups, attrs) {
   const buy = num(cells['進貨價']), sell = num(cells['銷售價']);
   if (!name || !barcode) throw new Error('缺商品名稱或條碼');
   if (!(sell > 0)) throw new Error('還沒填售價');
-  if (!(buy > 0)) throw new Error('進貨價是 0（銀豹不收 0）');
   const cat = cats.find((c) => norm(c.name) === norm(cells['分類']));
   const sup = sups.find((s) => norm(s.name) === norm(cells['供貨商']));
   // 沒有對應自定義欄位的資訊，放進商品描述

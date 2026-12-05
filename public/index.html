@@ -1117,10 +1117,10 @@ function sheetCellsFor(r) {
     '分類': brand ? `${brand} ${isLens ? '鏡頭' : '相機'}` : (isLens ? '鏡頭' : '相機'),
     '條碼': String(f['序號'] || ''),
     '庫存量': 1,
-    '進貨價': (Number(f['收購總金額']) || 0) + (Number(f['維修費用']) || 0) || '',   // 有送修的加上維修費用
+    '進貨價': (Number(f['收購總金額']) || 0) + (Number(f['維修費用']) || 0),   // 有送修的加上維修費用；0 也可以（銀豹收 0）
     '銷售價': f['售價'] || '',
     '品牌': brand,
-    '供貨商': f['進貨管道'] || '現場客人',
+    '供貨商': String(f['供貨商'] || '').trim() || f['進貨管道'] || '現場客人',   // 定價區可以改（存在「供貨商」欄）
     '公水': origin === '不影響' ? '' : origin,
     '快門數': shutterField,
     '盒單': f['盒單'] || '',
@@ -1221,7 +1221,7 @@ function renderPricing() {
   // 跟銀豹匯入的 Excel 一樣的欄位，一眼看完不用點進去（只有售價可以在這裡打）
   const TH = 'style="padding:6px 6px;border:1px solid var(--gray-200);white-space:nowrap;text-align:left"';
   const TD = 'style="padding:5px 6px;border:1px solid var(--gray-200);vertical-align:top"';
-  el.innerHTML = `<tr style="background:#e8f0e3;font-size:12px;color:#3d4a35"><th ${TH}><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th ${TH}>收購日</th><th ${TH}>商品名稱</th><th ${TH}>分類</th><th ${TH}>條碼</th><th ${TH}>進貨價</th><th ${TH}>銷售價</th><th ${TH}>公/水</th><th ${TH}>快門數（保固｜配件｜快門｜備註）</th><th ${TH}>盒單</th><th ${TH}>供貨商</th><th ${TH}>銀豹</th><th ${TH}></th></tr>`
+  el.innerHTML = `<tr style="background:#e8f0e3;font-size:12px;color:#3d4a35"><th ${TH}><input type="checkbox" onchange="priceSelAll(this.checked)"></th><th ${TH}>收購日</th><th ${TH}>商品名稱</th><th ${TH}>分類</th><th ${TH}>條碼</th><th ${TH}>進貨價</th><th ${TH}>銷售價</th><th ${TH}>公/水</th><th ${TH}>快門數（保固｜配件｜快門｜備註）</th><th ${TH}>盒單</th><th ${TH}>供貨商<datalist id="sup-list">${supplierOptions()}</datalist></th><th ${TH}>銀豹</th><th ${TH}></th></tr>`
     + rows.slice(0, 300).map((r, i) => {
       const f = r.fields, c = sheetCellsFor(r) || {};
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
@@ -1237,7 +1237,7 @@ function renderPricing() {
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['公水'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:200px;max-width:320px;font-size:12px;white-space:pre-wrap')}>${esc(c['快門數'] || '')}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;font-size:12px')}>${esc(c['盒單'] || '')}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;font-size:12px')}>${esc(c['供貨商'] || '')}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;font-size:12px')}><input class="psup" data-id="${r.id}" list="sup-list" value="${esc(c['供貨商'] || '')}" title="可以改；打完按 Enter 或點別的地方就存" style="width:96px;padding:4px 6px;border:1px solid var(--gray-200);border-radius:5px;font-size:12px;font-family:inherit" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" onblur="supplierSave(this)"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;font-size:12px;white-space:nowrap')}>${pospalStateSel(r)}</td>
         <td class="pmsg" style="font-size:12px;white-space:nowrap;padding:5px 6px;border:1px solid var(--gray-200)"></td></tr>`;
     }).join('') + (rows.length ? (rows.length > 300 ? `<tr><td colspan="13" style="color:#8a96a5;padding:10px">只列前 300 件（共 ${rows.length} 件），請用搜尋找</td></tr>` : '') : '<tr><td colspan="13" style="color:#8a96a5;padding:14px">🎉 目前沒有要定價的商品（定價表只列 12/4 以後收購的）</td></tr>');
@@ -1324,6 +1324,28 @@ async function markPospalIn() {
   showToast(`✓ 已標 ${ok} 件已入銀豹${ok < recs.length ? `，${recs.length - ok} 件沒標成功（再按一次）` : ''}`);
 }
 // 定價表直接改序號（條碼重複匯不進銀豹時改這裡）
+// 供貨商：定價區直接改，存到收購紀錄「供貨商」欄（下拉會列出用過的）
+function supplierOptions() {
+  const set = new Set(['現場客人', '寄賣']);
+  allRecords.forEach(r => { const v = String(r.fields['供貨商'] || r.fields['進貨管道'] || '').trim(); if (v) set.add(v); });
+  return [...set].map(v => `<option value="${esc(v)}">`).join('');
+}
+async function supplierSave(inp) {
+  const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
+  const msg = inp.closest('tr').querySelector('.pmsg');
+  const v = String(inp.value).trim();
+  const shown = String(rec.fields['供貨商'] || '').trim() || rec.fields['進貨管道'] || '現場客人';
+  if (v === shown) return;
+  msg.textContent = '存檔中…'; msg.style.color = '#8a96a5';
+  try {
+    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'供貨商': v || null}})});
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((d.error && (d.error.message || d.error)) || res.status);
+    rec.fields['供貨商'] = v || undefined;
+    if (!v) inp.value = rec.fields['進貨管道'] || '現場客人';
+    msg.textContent = ['api', 'manual'].includes(pospalState(rec.fields['銀豹建檔'])) ? '✓ 供貨商已改（已在銀豹的要到銀豹改）' : '✓ 供貨商已改'; msg.style.color = '#2b8a3e';
+  } catch (e) { inp.value = shown; msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
+}
 async function serialSave(inp) {
   const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
   const v = String(inp.value).trim(), old = String(rec.fields['序號'] || '');
@@ -1443,7 +1465,7 @@ async function priceExport() {
   if (!ok.length) return;
   await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
   const head = ['商品名稱', '分類（必填）', '條碼', '庫存量', '進貨價（必填）', '銷售價（必填）', '品牌', '供貨商', '公/水', '快門數', '盒單', '商品描述'];
-  const data = [head, ...ok.map(r => { const c = sheetCellsFor(r); return [c['商品名稱'], c['分類'], c['條碼'], 1, Number(c['進貨價']) || '', Number(c['銷售價']), c['品牌'], c['供貨商'], c['公水'], c['快門數'], c['盒單'], '']; })];
+  const data = [head, ...ok.map(r => { const c = sheetCellsFor(r); return [c['商品名稱'], c['分類'], c['條碼'], 1, Number(c['進貨價']) || 0, Number(c['銷售價']), c['品牌'], c['供貨商'], c['公水'], c['快門數'], c['盒單'], '']; })];
   const ws = XLSX.utils.aoa_to_sheet(data);
   ok.forEach((r, i) => { const cell = ws[XLSX.utils.encode_cell({r: i + 1, c: 2})]; if (cell) { cell.t = 's'; cell.v = String(r.fields['序號'] || ''); } });   // 條碼一律當文字（開頭的 0 不會不見）
   ws['!cols'] = [{wch: 36}, {wch: 14}, {wch: 14}, {wch: 6}, {wch: 10}, {wch: 10}, {wch: 10}, {wch: 10}, {wch: 8}, {wch: 50}, {wch: 10}, {wch: 10}];
