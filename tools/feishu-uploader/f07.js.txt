@@ -2162,35 +2162,59 @@ async function photosMain() {
   const bad = items.filter((it) => it.error);
 
   const blacks = items.filter((it) => it.black).length;
-  if (!blacks && rows.length > 1) {
+  // ── 照檔名分組：檔名開頭是序號（例：08771_1.jpg、08771-2.jpg、08771 (3).jpg）就照檔名分，不用拍黑畫面 ──
+  const snKey = (v) => String(v || '').trim().toUpperCase().replace(/^0+/, '');
+  const fileSn = (f) => f.replace(/\.[^.]+$/, '').split(/[_\-\s(（.#]+/)[0].trim();
+  const rowIdx = new Map();
+  rows.forEach((r, i) => { const k = snKey(r['條碼']); if (k && !rowIdx.has(k)) rowIdx.set(k, i); });
+  const looksSn = (t) => /^[A-Za-z]?\d{4,}$/.test(t) && !/^20\d{6}$/.test(t);   // 像序號、又不是日期（手機檔名 20261205_…）
+  let byFileName = false;
+  for (const it of ok) {
+    const t = fileSn(it.file), k = snKey(t);
+    if (k && rowIdx.has(k)) { it.row = rowIdx.get(k); byFileName = true; continue; }
+    if (looksSn(t)) {   // 清單裡沒有這個序號（例如 POS 庫存讀不到）：照樣分一組，資料夾用這個序號
+      rows.push({ '商品名稱': `序號 ${t}（拍照清單裡沒有）`, '條碼': t, _byName: true });
+      rowIdx.set(k, rows.length - 1); it.row = rows.length - 1; byFileName = true;
+    }
+  }
+  if (byFileName) console.log('（檔名開頭是序號：照檔名分組，不用黑畫面）');
+  if (!byFileName && !blacks && rows.length > 1) {
     console.log('⚠️ 照片裡沒有找到黑畫面，沒辦法分組。請每拍完一件商品，蓋上鏡頭蓋拍 1 張全黑，再跑一次。');
     console.log('   （收件匣的照片都沒有動）');
     return false;
   }
   // 依黑畫面分組（連續好幾張黑的算一個分隔；最前面的黑畫面忽略）
   const groups = [];
-  let cur = [];
-  for (const it of items) {
-    if (it.error) continue;
-    if (it.black) { if (cur.length) { groups.push(cur); cur = []; } continue; }
-    cur.push(it);
+  let trashItems = items.filter((it) => it.black);
+  if (byFileName) {
+    rows.forEach((_, i) => groups.push(ok.filter((it) => it.row === i)));
+    trashItems = ok.filter((it) => it.row === undefined);   // 檔名對不到序號的：先放「不要」，可以在預覽頁拖回去
+  } else {
+    let cur = [];
+    for (const it of items) {
+      if (it.error) continue;
+      if (it.black) { if (cur.length) { groups.push(cur); cur = []; } continue; }
+      cur.push(it);
+    }
+    if (cur.length) groups.push(cur);
   }
-  if (cur.length) groups.push(cur);
-  const isOdd = (g, i) => { const [a, b] = expectedPhotos(rows[i]); return g.length < a || g.length > b; };
+  const isOdd = (g, i) => { if (byFileName && !g.length) return false; const [a, b] = expectedPhotos(rows[i]); return g.length < a || g.length > b; };
   const oddGroups = groups.map((g, i) => (isOdd(g, i) ? i : -1)).filter((i) => i >= 0);
 
   // 預覽頁
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const warns = [];
-  if (groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
+  if (byFileName && trashItems.length) warns.push(`⚠️ 有 ${trashItems.length} 張檔名對不到序號（${trashItems.slice(0, 5).map((it) => esc(it.file)).join('、')}${trashItems.length > 5 ? '…' : ''}），先放在「不要」，要用的請拉回對的商品。`);
+  if (byFileName && rows.some((r) => r._byName)) warns.push(`ℹ️ ${rows.filter((r) => r._byName).map((r) => esc(r['條碼'])).join('、')} 不在拍照清單裡（沒標記上架，或 POS 庫存讀不到），照樣會放進 商品照片\\序號 資料夾。`);
+  if (!byFileName && groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
   if (oddGroups.length) warns.push(`⚠️ 第 ${oddGroups.map((i) => i + 1).join('、')} 組張數不對（相機應該 ${countText(PHOTO_COUNT.camera)}、鏡頭 ${countText(PHOTO_COUNT.lens)}，全新品 1 張也可以），可能漏拍、多拍，或順序跟清單不一樣，請檢查。確定沒問題還是可以按「分組正確」照樣上架。`);
   const warn = warns.join('<br>');
-  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // 預覽頁（可以手動調整：每張照片選「放到第幾組／不要」、設為主圖；在控制台按「分組正確」會照調整後的結果）
   const nG = Math.max(groups.length, rows.length);
   const model = {
     rows: Array.from({ length: nG }, (_, i) => rows[i] ? { name: rows[i]['商品名稱'], sn: rows[i]['條碼'], expect: expectedPhotos(rows[i]) } : null),
     groups: Array.from({ length: nG }, (_, i) => (groups[i] || []).map((it) => it.file)),
-    trash: items.filter((it) => it.black).map((it) => it.file),
+    trash: trashItems.map((it) => it.file),
     thumbs: Object.fromEntries(items.filter((it) => !it.error).map((it) => [it.file, it.thumb])),
     info: Object.fromEntries(items.filter((it) => !it.error).map((it) => [it.file, `亮度 ${Math.round(it.mean)}`])),
   };

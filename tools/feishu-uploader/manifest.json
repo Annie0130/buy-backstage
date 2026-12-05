@@ -1,6 +1,6 @@
 {
- "version": "20261203-2041",
- "note": "拍照順序：列出有標記但沒列進來的商品和原因",
+ "version": "20261205-1649",
+ "note": "照片檔名開頭是序號就照檔名分組，不用拍黑畫面",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,12 +40,12 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "65ef5e1732611e919d117e344148c5566a439cdc9799ecede2c09c5099867386"
+   "sha256": "d3a2bd4d2ecfb416b624e7bf8ff7556f07a446c07eca561af60496402e409e49"
   },
   {
    "path": "使用說明.txt",
    "url": "f08.txt.txt",
-   "sha256": "173db238fad9b7eb076934e7d0ec224d9402bb416e027d235c42270de8037d8b"
+   "sha256": "6088785befe6e72794d6946056affce44b66054ab24758295b125ad0ab41a936"
   },
   {
    "path": "其他功能/0_拍照順序.bat",
