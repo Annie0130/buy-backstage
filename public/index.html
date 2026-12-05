@@ -1830,7 +1830,11 @@ function sheetWarranty(w, extra) {
   return m ? `保固至${m[1]}/${Number(m[2])}` : '在保';
 }
 function sheetShutter(v) {
-  const s = sheetNoDup(String(v || '').trim()); if (!s) return '';   // 快門數欄被打了「保固：…/配件：…」就略過
+  const raw = String(v || '').trim();
+  // 舊格式「保固：… / 快門：5000次 / 備註：…」：只取快門那段
+  const lab = [...raw.matchAll(/快門數?\s*[：:]\s*([\d,]+)\s*次?/g)].map(m => m[1]);
+  if (lab.length) return '快門' + lab.map(n => n.replace(/,/g, '')).join('／');
+  const s = sheetNoDup(raw); if (!s) return '';   // 快門數欄被打了「保固：…/配件：…」就略過
   let nums = [...s.matchAll(/(\d[\d,]*)\s*次/g)].map(m => m[1]);
   if (!nums.length && /^[\d,\s]+$/.test(s)) nums = [s.replace(/\s/g, '')];
   return nums.length ? '快門' + nums.map(n => n.replace(/,/g, '')).join('／') : s;   // 例：快門21000
