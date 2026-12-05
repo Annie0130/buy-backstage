@@ -2180,6 +2180,8 @@ async function photosMain() {
   if (byFileName) console.log('（檔名開頭是序號：照檔名分組，不用黑畫面）');
   if (!byFileName && !blacks && rows.length > 1) {
     console.log('⚠️ 照片裡沒有找到黑畫面，沒辦法分組。請每拍完一件商品，蓋上鏡頭蓋拍 1 張全黑，再跑一次。');
+    console.log('   或把照片檔名改成「序號_第幾張」（例：08771_1.jpg），就會照檔名分組、不用黑畫面。');
+    console.log('   目前的檔名例如：' + ok.slice(0, 5).map((it) => it.file).join('、'));
     console.log('   （收件匣的照片都沒有動）');
     return false;
   }
