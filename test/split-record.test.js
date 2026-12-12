@@ -7,8 +7,11 @@ import {
   COPY_FIELDS,
   LEFT_ON_ORIGINAL,
   buildSplitWrites,
+  buyInDay,
+  countsTowardBuyInDate,
   executeSplit,
   parseMoney,
+  showsInSameDayPricing,
   taipeiDate,
   validateSplit,
 } from '../netlify/lib/split-record.js';
@@ -113,12 +116,23 @@ describe('split record', () => {
     assert.equal(noTotal.ok, true);
   });
 
-  test('shared fields are copied, per-item fields differ, and both become today\'s fresh buy-ins', () => {
+  test('relist day does not count as a buy-in, but it does show in same-day pricing', () => {
+    const split = { '交易日期': '2026-12-08', '重新上架日': '2026-12-12', '收購總金額': 18000 };
+    assert.equal(countsTowardBuyInDate(split, '2026-12-12', '2026-12-12T04:00:00.000Z'), false);
+    assert.equal(countsTowardBuyInDate(split, '2026-12-08'), true);
+    assert.equal(showsInSameDayPricing(split, '2026-12-12'), true);
+    assert.equal(showsInSameDayPricing({ '交易日期': '2026-12-08' }, '2026-12-12'), false);
+    assert.equal(showsInSameDayPricing({ '交易日期': '2026-12-12' }, '2026-12-12'), true);
+    assert.equal(buyInDay({ '交易日期': 'not-a-date' }, 'nope'), '');
+  });
+
+  test('shared fields are copied, the buy-in date stays, and both are flagged to relist today', () => {
     const checked = validateSplit(items(), originalFields());
-    const { patchFields, postFields, restoreFields } = buildSplitWrites(originalFields(), checked.items, '2026-12-13');
+    const { patchFields, postFields, restoreFields } = buildSplitWrites(originalFields(), checked.items, '2026-12-13', '2026-12-08T02:00:00.000Z');
 
     for (const fields of [patchFields, postFields]) {
-      assert.equal(fields['交易日期'], '2026-12-13');
+      assert.equal(fields['交易日期'], '2026-12-08');
+      assert.equal(fields['重新上架日'], '2026-12-13');
       assert.equal(fields['上架飛鼠'], false);
       assert.equal(fields['付款方式'], '現金');
       assert.equal(fields['配件清單'], '原廠電池、充電器、背帶');
@@ -151,6 +165,19 @@ describe('split record', () => {
     assert.equal(restoreFields['銀豹建檔'], '2026-12-08');
     assert.equal(restoreFields['上架飛鼠'], true);
     assert.equal(restoreFields['商品介紹'], '套組介紹');
+    assert.equal(restoreFields['交易日期'], '2026-12-08');
+    assert.equal(restoreFields['重新上架日'], null);
+
+    const before = [
+      { '交易日期': '2026-12-08', '收購總金額': 28000 },
+      { '交易日期': '2026-12-12', '收購總金額': 9000 },
+    ];
+    const after = [patchFields, postFields, before[1]];
+    const total = (rows, date) => rows.filter((row) => countsTowardBuyInDate(row, date)).reduce((sum, row) => sum + row['收購總金額'], 0);
+    assert.equal(total(after, '2026-12-08'), total(before, '2026-12-08'));
+    assert.equal(total(after, '2026-12-12'), total(before, '2026-12-12'));
+    assert.equal(showsInSameDayPricing(patchFields, '2026-12-13'), true);
+    assert.equal(showsInSameDayPricing(postFields, '2026-12-13'), true);
   });
 
   test('a bad form does not call Airtable', async () => {
@@ -211,7 +238,9 @@ describe('split record', () => {
     assert.equal(calls[3].body.fields['器材一'], 'Canon R10+18-150');
     assert.equal(calls[3].body.fields['收購總金額'], 28000);
     assert.equal(calls[3].body.fields['交易日期'], '2026-12-08');
-    assert.equal(calls[1].body.fields['交易日期'], '2026-12-13');
+    assert.equal(calls[3].body.fields['重新上架日'], null);
+    assert.equal(calls[1].body.fields['交易日期'], '2026-12-08');
+    assert.equal(calls[1].body.fields['重新上架日'], '2026-12-13');
   });
 
   test('a successful split returns both rows and copies the shared detail', async () => {
@@ -242,7 +271,8 @@ describe('split record', () => {
     assert.equal(posted['付款方式'], '現金');
     assert.equal(posted['配件清單'], '原廠電池、充電器、背帶');
     assert.equal(posted['功能備註'], '機身：快門正常\n鏡頭：對焦正常');
-    assert.equal(posted['交易日期'], '2026-12-12');
+    assert.equal(posted['交易日期'], '2026-12-08');
+    assert.equal(posted['重新上架日'], '2026-12-12');
     assert.equal(posted['收購總金額'], 10000);
     assert.equal(posted['售價'], 12800);
     assert.equal(posted['銀豹建檔'], undefined);
@@ -250,8 +280,42 @@ describe('split record', () => {
     assert.equal(posted['評論購物金'], undefined);
     assert.equal(result.body.created.id, 'recNEWSPLITITEM01');
     assert.equal(result.body.kept.fields['器材一'], 'Canon R10');
-    assert.equal(result.body.kept.fields['交易日期'], '2026-12-12');
+    assert.equal(result.body.kept.fields['交易日期'], '2026-12-08');
+    assert.equal(result.body.kept.fields['重新上架日'], '2026-12-12');
+    assert.equal(result.body.relistField, 'saved');
     assert.equal(result.body.kept.fields['銀豹建檔'], null);
+  });
+
+  test('a missing relist field is omitted and the split still keeps the original date', async () => {
+    const calls = [];
+    const result = await executeSplit({
+      id: 'recKITFIXTURE0001',
+      items: items(),
+      now: new Date('2026-12-12T03:00:00Z'),
+      fetchImpl: async (url, opts = {}) => {
+        const method = opts.method || 'GET';
+        const body = opts.body ? JSON.parse(opts.body) : null;
+        calls.push({ method, fields: body && body.fields });
+        if (method === 'GET') return Response.json({ id: 'recKITFIXTURE0001', createdTime: '2026-12-08T02:00:00.000Z', fields: originalFields() });
+        if (body.fields && Object.prototype.hasOwnProperty.call(body.fields, '重新上架日')) {
+          return Response.json({ error: { type: 'UNKNOWN_FIELD_NAME', message: 'Unknown field name: "重新上架日"' } }, { status: 422 });
+        }
+        if (method === 'PATCH') return Response.json({ id: 'recKITFIXTURE0001', fields: body.fields });
+        return Response.json({ id: 'recNEWSPLITITEM01', fields: body.fields });
+      },
+      airtableUrl: AIRTABLE,
+      token: process.env.AIRTABLE_TOKEN,
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.relistField, 'missing');
+    const writes = calls.filter((call) => call.method !== 'GET');
+    assert.equal(writes[0].fields['重新上架日'], '2026-12-12');
+    assert.equal(writes[1].fields['重新上架日'], undefined);
+    assert.equal(writes[1].fields['交易日期'], '2026-12-08');
+    assert.equal(writes[2].method, 'POST');
+    assert.equal(writes[2].fields['重新上架日'], undefined);
+    assert.equal(writes[2].fields['交易日期'], '2026-12-08');
+    assert.equal(writes[2].fields['客戶姓名'], '<img src=x onerror=alert(1)>');
   });
 });
 
@@ -338,7 +402,16 @@ describe('split page', () => {
     assert.doesNotMatch(save, /innerHTML/);
     assert.match(save, /price-filter/);
     assert.match(save, /value = 'today'/);
-    assert.match(html, /mode === 'today'\) return String\(f\['交易日期'\]/);
+    assert.match(html, /重新上架日/);
+    assert.match(html, /拆單重上架/);
+    assert.match(html, /收購日維持原本那天/);
+    assert.match(html, /mode === 'today'\) return day === today \|\| relistToday/);
+    const stats = html.slice(html.indexOf('function updateStats'), html.indexOf('function onDateChange'));
+    const report = html.slice(html.indexOf('function generateDailyReport'), html.indexOf('function copyDailyReport'));
+    const charts = html.slice(html.indexOf('function renderStats'), html.indexOf('function copyDailyReport') > html.indexOf('function renderStats') ? html.indexOf('</script>', html.indexOf('function renderStats')) : html.length);
+    assert.doesNotMatch(stats, /重新上架日/);
+    assert.doesNotMatch(report, /重新上架日/);
+    assert.doesNotMatch(charts, /重新上架日/);
     assert.match(html, /function esc\(t\)/);
   });
 });

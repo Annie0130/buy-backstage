@@ -368,12 +368,12 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
   <option value="1年保固"></option><option value="無保固"></option>
 </datalist>
 
-<!-- 收購紀錄：一筆拆成兩筆。兩件各自填名稱、序號、進價、賣價，其他欄位照抄，並改成今天的收購。 -->
+<!-- 收購紀錄：一筆拆成兩筆。收購日不變，另標「重新上架日」讓定價的當日收購看得到。 -->
 <div id="split-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:330;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)this.style.display='none'">
   <div style="background:#fff;border-radius:14px;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px">
     <div style="font-size:16px;font-weight:700;margin-bottom:4px">✂️ 拆成兩筆</div>
     <div id="split-orig" style="font-size:12px;color:#6b6b63;margin-bottom:8px;line-height:1.6"></div>
-    <div style="font-size:12px;color:#3d4a35;background:#f4f7f1;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.65">功能、配件、客人、付款方式、備註，以及其他沒有另外填的欄位，兩筆都會跟原本一樣。收購日改成今天，所以會出現在「當日收購」，可以接著定價、送到銀豹、印卡。商品介紹會清掉，印卡時再各自重寫。</div>
+    <div style="font-size:12px;color:#3d4a35;background:#f4f7f1;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.65">功能、配件、客人、付款方式、備註，以及其他沒有另外填的欄位，兩筆都會跟原本一樣。收購日維持原本那天，不計入今天的當日筆數和當日金額。兩筆會標成今天要重新上架，所以會出現在定價的「當日收購」，可以接著定價、送到銀豹、印卡。商品介紹會清掉，印卡時再各自重寫。</div>
     <div id="split-repair-note" style="display:none;font-size:12px;color:#b45309;background:#fff8eb;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.65"></div>
     <div style="font-size:12px;font-weight:700;color:#0d3b66;margin:8px 0 6px">① 第一件（留在原本這筆）</div>
     <div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">品項名稱</div>
@@ -817,8 +817,8 @@ async function markShopeeDone(src, id) {
   showToast('✅ 已記成蝦皮已補'); filterRecords();
 }
 // ─── 收購紀錄：一筆拆成兩筆 ───
-// 畫面只送兩筆的名稱、序號、進價、賣價。其他欄位由 netlify/lib/split-record.js 從原本那筆抄，
-// 收購日改成今天，走跟一般當日收購一樣的定價／送到銀豹／印卡。
+// 畫面只送兩筆的名稱、序號、進價、賣價。其他欄位由 netlify/lib/split-record.js 從原本那筆抄。
+// 交易日期維持原本的收購日。重新上架日寫今天，定價的「當日收購」才會列出，當日金額不算這兩筆。
 let splitId = null;
 function splitMoney(raw) {
   const s = String(raw ?? '').trim().replace(/[,，\s]/g, '').replace(/^NT\$/i, '').replace(/元$/, '');
@@ -949,7 +949,10 @@ async function saveSplit() {
     if (to) to.value = '';
     priceMonth = 'all';
     switchTab('price');
-    showToast(`✂️ 已拆成兩筆，放進今天的收購：${items[0].name}　＋　${items[1].name}`);
+    showToast(`✂️ 已拆成兩筆，標成今天要重新上架：${items[0].name}　＋　${items[1].name}`);
+    if (data.relistField === 'missing') {
+      alert('兩筆已經拆開，收購日維持原本那天。\n\n表格還沒有「重新上架日」這個日期欄位，所以還沒標成今天要重新上架，定價的「當日收購」暫時不會多出這兩筆。\n\n請在 Airtable 的收購紀錄加一個日期欄位，名稱就叫「重新上架日」（不要加時間）。加好之後再拆一次才會出現在當日收購。');
+    }
   } catch (e) {
     alert('拆開失敗：' + e.message);
   } finally {
@@ -1021,7 +1024,7 @@ function renderRecords(records) {
         <div class="record-avatar">${esc(initial)}</div>
         <div class="record-info">
           <div class="record-name"><span style="color:var(--gray-400);font-size:12px;margin-right:6px">#${globalIdx(r)}</span><span data-customer-history data-phone="${esc(phone)}" data-name="${esc(name)}" style="cursor:pointer;text-decoration:underline;text-underline-offset:3px">${esc(name)}</span> ${payBadge} ${creditBadge(r)}</div>
-          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}</div>
+          <div class="record-meta" style="font-weight:600;color:var(--black)">${esc(eq)}${relistBadge(f)}</div>
           <div class="record-meta" style="color:var(--gray-400);font-size:11px">${r.fields['序號']?'序號：'+esc(r.fields['序號']):''}${feishuBadge(r.fields, r.id)}${r.fields['進貨管道']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#ebfbee;color:#2b8a3e;font-weight:700">📦 ${esc(r.fields['進貨管道'])}</span>`:''}${r.fields['CCD／Y2K']?` <span style="display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#f3e8ff;color:#7c3aed;font-weight:700">${String(r.fields['CCD／Y2K']).startsWith('CCD')?'📼':'✨'} ${esc(r.fields['CCD／Y2K'])}</span>`:''}</div>
         </div>
         <div class="record-right" style="display:flex;align-items:center;gap:10px">
@@ -1263,25 +1266,39 @@ function priceMonthTabs() {
   const tab = (m, label) => `<div class="month-tab ${priceMonth === m ? 'active' : ''}" onclick="priceSetMonth('${esc(m)}')">${esc(label)}</div>`;
   el.innerHTML = tab('all', '全部') + [...months].sort().reverse().map(m => tab(m, m.replace('-', ' 年 ') + ' 月')).join('');
 }
+function relistDay(f) {
+  const day = String((f && f['重新上架日']) || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '';
+}
+function relistBadge(f) {
+  const day = relistDay(f);
+  if (!day) return '';
+  return `<span title="拆開後標成 ${esc(day)} 要重新上架。收購日仍是原來那天，不計入當日筆數和當日金額。" style="display:inline-block;margin-left:6px;padding:1px 6px;border-radius:99px;background:#fff4e6;color:#d9480f;font-weight:700;font-size:11px;white-space:nowrap">拆單重上架</span>`;
+}
 function pricingRows() {
   const mode = (document.getElementById('price-filter') || {}).value || 'notin';
   const dFrom = (document.getElementById('price-from') || {}).value || '', dTo = (document.getElementById('price-to') || {}).value || '';
   const q = ((document.getElementById('price-q') || {}).value || '').trim().toLowerCase();
   const since = Date.now() - 30 * 864e5;
+  const today = todayIso();
   return allRecords.filter(r => {
     const f = r.fields;
     if (!String(f['器材一'] || '').trim()) return false;
-    if (String(f['交易日期'] || (r.createdTime || '').slice(0, 10)) < PRICE_SINCE) return false;   // 以前的不列
+    const day = String(f['交易日期'] || (r.createdTime || '').slice(0, 10));
+    const relistToday = relistDay(f) === today;
+    // 重新上架日是今天的，即使收購日較早，也要出現在「當日收購」（不計入當日金額）
+    if (!relistToday && day < PRICE_SINCE) return false;   // 以前的不列
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
     const d = new Date(f['交易日期'] || r.createdTime || 0).getTime();
     const hidden = /^略過/.test(f['銀豹建檔'] || ''), repair = /^送修/.test(f['銀豹建檔'] || '');
-    const day = String(f['交易日期'] || (r.createdTime || '').slice(0, 10));
-    if (dFrom && day < dFrom) return false;
-    if (dTo && day > dTo) return false;
-    if (priceMonth !== 'all' && day.slice(0, 7) !== priceMonth) return false;
+    if (!(mode === 'today' && relistToday)) {
+      if (dFrom && day < dFrom) return false;
+      if (dTo && day > dTo) return false;
+      if (priceMonth !== 'all' && day.slice(0, 7) !== priceMonth) return false;
+    }
     if (mode === 'hidden') return hidden;
     if (mode === 'repair') return repair;
-    if (mode === 'today') return String(f['交易日期'] || (r.createdTime || '').slice(0, 10)) === todayIso();
+    if (mode === 'today') return day === today || relistToday;
     if (mode === 'notin') return ['', 'fail'].includes(pospalState(f['銀豹建檔']));
     if ((hidden || repair) && !priceSel.has(r.id)) return false;   // 移除的、送修中的不列（選單切過去看得到）   // 手動移除的不列（選「🙈 已移除的」看得到、可以改回來）
     if (mode === 'nop') return (!(Number(f['售價']) > 0) && d >= Date.now() - 14 * 864e5) || priceSel.has(r.id);   // 新貨；剛定好的先留在畫面上
@@ -1366,7 +1383,7 @@ function renderPricing() {
       return `<tr id="pr-${r.id}" class="${priceSel.has(r.id) && Number(f['售價']) > 0 ? 'saved' : ''}">
         <td ${TD}><input type="checkbox" ${priceSel.has(r.id) ? 'checked' : ''} onchange="this.checked?priceSel.add('${r.id}'):priceSel.delete('${r.id}');priceCount()"></td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap;color:#6b6b63')}>${esc(String(f['交易日期'] || '').slice(5))}</td>
-        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEditInline('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
+        <td ${TD.replace('vertical-align:top', 'vertical-align:top;min-width:160px')}><button onclick="openEditInline('${r.id}')" title="編輯這筆收購紀錄（公/水、配件、快門數、盒單…）" style="float:right;margin-left:6px;background:#e3f0fc;border:1px solid #c8e0f5;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:600;color:#1565c0;cursor:pointer;font-family:inherit">✏️ 編輯</button>${esc(c['商品名稱'] || '')}${relistBadge(f)}${f['進貨管道'] === '寄賣' ? ' <span style="color:#654B3D;font-size:11px">寄賣</span>' : ''}${quoteLink(f['器材一'])}</td>
         <td ${TD.replace('vertical-align:top', 'vertical-align:top;white-space:nowrap')}>${esc(c['分類'] || '')}</td>
         <td ${TD}><input class="psn" type="text" data-id="${r.id}" value="${esc(f['序號'] || '')}" placeholder="序號" style="width:96px;padding:5px 6px;border:1px solid var(--gray-200);border-radius:6px;font-size:12px;font-family:inherit"
           onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" onblur="serialSave(this)"></td>
