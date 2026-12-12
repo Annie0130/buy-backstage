@@ -368,21 +368,32 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
   <option value="1年保固"></option><option value="無保固"></option>
 </datalist>
 
-<!-- 收購紀錄：機身+鏡頭拆成兩筆 -->
-<div id="split-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:330;align-items:center;justify-content:center" onclick="if(event.target===this)this.style.display='none'">
-  <div style="background:#fff;border-radius:14px;width:92%;max-width:480px;padding:18px">
+<!-- 收購紀錄：一筆拆成兩筆。兩件各自填名稱、序號、進價、賣價，其他欄位照抄，並改成今天的收購。 -->
+<div id="split-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:330;align-items:center;justify-content:center;padding:16px" onclick="if(event.target===this)this.style.display='none'">
+  <div style="background:#fff;border-radius:14px;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px">
     <div style="font-size:16px;font-weight:700;margin-bottom:4px">✂️ 拆成兩筆</div>
-    <div id="split-orig" style="font-size:12px;color:#6b6b63;margin-bottom:12px"></div>
-    <div style="font-size:12px;font-weight:700;color:#0d3b66;margin-bottom:4px">① 機身（留在原本這筆，客人資料也在這筆）</div>
-    <input id="split-body" placeholder="機身名稱，例：Canon R10" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:6px">
-    <input id="split-body-price" type="number" inputmode="numeric" placeholder="機身售價" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:12px">
-    <div style="font-size:12px;font-weight:700;color:#2b8a3e;margin-bottom:4px">② 鏡頭（新增一筆）</div>
-    <input id="split-lens" placeholder="鏡頭名稱，例：Canon RF-S 18-150mm F3.5-6.3 IS STM" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:6px">
-    <input id="split-lens-sn" placeholder="鏡頭序號（必填，上架 SPU／SKU 用）" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:6px">
-    <input id="split-lens-price" type="number" inputmode="numeric" placeholder="鏡頭售價" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:14px;margin-bottom:10px">
-    <div style="font-size:11px;color:#8a96a5;margin-bottom:12px;line-height:1.6">交易日期、新舊程度、來源、保固、盒單、經手人員會照抄到鏡頭那筆（不抄客人資料）。兩筆的商品介紹會清掉，印卡時 AI 會各自重寫。</div>
+    <div id="split-orig" style="font-size:12px;color:#6b6b63;margin-bottom:8px;line-height:1.6"></div>
+    <div style="font-size:12px;color:#3d4a35;background:#f4f7f1;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.65">功能、配件、客人、付款方式、備註，以及其他沒有另外填的欄位，兩筆都會跟原本一樣。收購日改成今天，所以會出現在「當日收購」，可以接著定價、送到銀豹、印卡。商品介紹會清掉，印卡時再各自重寫。</div>
+    <div id="split-repair-note" style="display:none;font-size:12px;color:#b45309;background:#fff8eb;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.65"></div>
+    <div style="font-size:12px;font-weight:700;color:#0d3b66;margin:8px 0 6px">① 第一件（留在原本這筆）</div>
+    <div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">品項名稱</div>
+    <input id="split-a-name" autocomplete="off" placeholder="例：Canon R10" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;margin-bottom:8px;font-family:inherit">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px">
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">序號</div><input id="split-a-sn" autocomplete="off" placeholder="序號" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">進價</div><input id="split-a-cost" autocomplete="off" inputmode="numeric" placeholder="收購金額" oninput="updateSplitSum()" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">賣價</div><input id="split-a-sale" autocomplete="off" inputmode="numeric" placeholder="售價" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+    </div>
+    <div style="font-size:12px;font-weight:700;color:#2b8a3e;margin-bottom:6px">② 第二件（新增一筆）</div>
+    <div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">品項名稱</div>
+    <input id="split-b-name" autocomplete="off" placeholder="例：Canon RF-S 18-150mm" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;margin-bottom:8px;font-family:inherit">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">序號</div><input id="split-b-sn" autocomplete="off" placeholder="序號（必填）" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">進價</div><input id="split-b-cost" autocomplete="off" inputmode="numeric" placeholder="收購金額" oninput="updateSplitSum()" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+      <div><div style="font-size:11px;font-weight:700;color:#6b6b63;margin-bottom:3px">賣價</div><input id="split-b-sale" autocomplete="off" inputmode="numeric" placeholder="售價" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #ddd;border-radius:8px;font-size:16px;font-family:inherit"></div>
+    </div>
+    <div id="split-sum" style="font-size:13px;font-weight:700;margin:10px 0 12px;line-height:1.5"></div>
     <div style="display:flex;gap:8px">
-      <button onclick="saveSplit()" style="flex:1;padding:11px;background:#d9480f;color:#fff;border:none;border-radius:9px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">拆開</button>
+      <button id="split-save" onclick="saveSplit()" style="flex:1;padding:11px;background:#d9480f;color:#fff;border:none;border-radius:9px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">拆開</button>
       <button onclick="document.getElementById('split-modal').style.display='none'" style="padding:11px 16px;background:#f1f1ee;border:1px solid #ddd;border-radius:9px;font-size:14px;cursor:pointer;font-family:inherit">取消</button>
     </div>
   </div>
@@ -805,49 +816,145 @@ async function markShopeeDone(src, id) {
   if (r) Object.assign(r.fields, fields);
   showToast('✅ 已記成蝦皮已補'); filterRecords();
 }
-// ─── 收購紀錄：機身+鏡頭拆成兩筆 ───
+// ─── 收購紀錄：一筆拆成兩筆 ───
+// 畫面只送兩筆的名稱、序號、進價、賣價。其他欄位由 netlify/lib/split-record.js 從原本那筆抄，
+// 收購日改成今天，走跟一般當日收購一樣的定價／送到銀豹／印卡。
 let splitId = null;
+function splitMoney(raw) {
+  const s = String(raw ?? '').trim().replace(/[,，\s]/g, '').replace(/^NT\$/i, '').replace(/元$/, '');
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : null;
+}
+function splitNormSn(sn) { return String(sn || '').trim().replace(/^0+/, '').toUpperCase(); }
+function splitNameGuess(name) {
+  const raw = String(name || '').trim();
+  const i = raw.indexOf('+');
+  if (i < 0) return { left: raw, right: '' };
+  const left = raw.slice(0, i).trim();
+  const right = raw.slice(i + 1).trim();
+  const brand = (left.match(/^(Canon|Sony|Nikon|Fujifilm|Fuji|Panasonic|Lumix|Olympus|OM System|Leica|Ricoh|Pentax|Sigma|Hasselblad)\b/i) || [''])[0];
+  const ln = right.replace(/^(\d+(?:-\d+)?)(?!\s*mm)\b/i, '$1mm');
+  const lensName = ln && brand && !ln.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${ln}` : ln;
+  return { left, right: lensName };
+}
+function splitItemFromForm(which) {
+  return {
+    name: document.getElementById('split-' + which + '-name').value.trim(),
+    serial: document.getElementById('split-' + which + '-sn').value.trim(),
+    cost: document.getElementById('split-' + which + '-cost').value.trim(),
+    sale: document.getElementById('split-' + which + '-sale').value.trim(),
+  };
+}
+function splitFormErrors(items, origAmount) {
+  const errors = [], labels = ['第一件', '第二件'];
+  items.forEach((it, i) => {
+    if (!it.name) errors.push(`${labels[i]}要填品項名稱`);
+    if (!it.serial) errors.push(`${labels[i]}要填序號`);
+    if (splitMoney(it.cost) === null) errors.push(`${labels[i]}的進價要填 0 以上的整數`);
+    if (splitMoney(it.sale) === null) errors.push(`${labels[i]}的賣價要填 0 以上的整數`);
+  });
+  const a = splitNormSn(items[0].serial), b = splitNormSn(items[1].serial);
+  if (a && b && a === b) errors.push('兩筆的序號不能一樣');
+  const c0 = splitMoney(items[0].cost), c1 = splitMoney(items[1].cost);
+  const orig = Number(origAmount);
+  if (c0 !== null && c1 !== null && Number.isFinite(orig) && orig > 0 && c0 + c1 !== Math.round(orig)) {
+    errors.push(`兩筆進價加總要等於原本的收購金額（現在是 ${c0 + c1}，原本是 ${Math.round(orig)}）`);
+  }
+  return errors;
+}
+function updateSplitSum() {
+  const el = document.getElementById('split-sum');
+  if (!el) return;
+  const rec = allRecords.find(x => x.id === splitId);
+  const orig = rec ? Number(rec.fields['收購總金額']) : NaN;
+  const a = splitMoney((document.getElementById('split-a-cost') || {}).value);
+  const b = splitMoney((document.getElementById('split-b-cost') || {}).value);
+  const sum = (a === null ? 0 : a) + (b === null ? 0 : b);
+  const money = n => Number(n).toLocaleString('zh-TW');
+  if (!(Number.isFinite(orig) && orig > 0)) {
+    el.style.color = '#6b6b63';
+    el.textContent = `進價合計 ${money(sum)} 元。原本沒有收購金額，所以不核對總額。`;
+    return;
+  }
+  const ok = a !== null && b !== null && a + b === Math.round(orig);
+  el.style.color = ok ? '#2b8a3e' : '#c0392b';
+  el.textContent = ok
+    ? `進價合計 ${money(sum)} 元，等於原本的收購金額`
+    : `進價合計 ${money(sum)} 元，要等於原本的收購金額 ${money(Math.round(orig))} 元`;
+}
 function openSplit(id) {
   const rec = allRecords.find(x => x.id === id); if (!rec) return;
   splitId = id;
-  const f = rec.fields, name = String(f['器材一'] || '').trim();
-  const i = name.indexOf('+'), left = name.slice(0, i).trim(), right = name.slice(i + 1).trim();
-  const brand = (left.match(/^(Canon|Sony|Nikon|Fujifilm|Fuji|Panasonic|Lumix|Olympus|OM System|Leica|Ricoh|Pentax|Sigma|Hasselblad)\b/i) || [''])[0];
-  let ln = right.replace(/^(\d+(?:-\d+)?)(?!\s*mm)\b/i, '$1mm');   // 「18-150」補成「18-150mm」
-  const lensName = ln && brand && !ln.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${ln}` : ln;
-  document.getElementById('split-orig').textContent = `原本：${name}　序號 ${f['序號'] || '（沒填）'}　售價 ${f['售價'] || '（沒填）'}`;
-  document.getElementById('split-body').value = left;
-  document.getElementById('split-body-price').value = f['售價'] || '';
-  document.getElementById('split-lens').value = lensName;
-  document.getElementById('split-lens-sn').value = '';
-  document.getElementById('split-lens-price').value = '';
+  const f = rec.fields;
+  const name = String(f['器材一'] || '').trim();
+  const guessed = splitNameGuess(name);
+  const money = n => (Number(n) > 0 ? 'NT$ ' + Number(n).toLocaleString('zh-TW') : '（沒填）');
+  document.getElementById('split-orig').textContent = `原本：${name}　序號 ${f['序號'] || '（沒填）'}　收購金額 ${money(f['收購總金額'])}　售價 ${money(f['售價'])}`;
+  document.getElementById('split-a-name').value = guessed.left;
+  document.getElementById('split-a-sn').value = f['序號'] || '';
+  document.getElementById('split-a-cost').value = '';
+  document.getElementById('split-a-sale').value = Number(f['售價']) > 0 ? f['售價'] : '';
+  document.getElementById('split-b-name').value = guessed.right;
+  document.getElementById('split-b-sn').value = '';
+  document.getElementById('split-b-cost').value = '';
+  document.getElementById('split-b-sale').value = '';
+  const repair = Number(f['維修費用']) || 0;
+  const note = document.getElementById('split-repair-note');
+  if (repair > 0) {
+    note.style.display = 'block';
+    note.textContent = `這筆另有維修費用 ${repair.toLocaleString('zh-TW')} 元，會跟其他資料一起抄到兩筆。定價頁的進貨價會是「進價＋維修費用」。若維修只算在其中一件，拆完後到編輯把另一件的維修費用清掉。`;
+  } else {
+    note.style.display = 'none';
+    note.textContent = '';
+  }
+  updateSplitSum();
   document.getElementById('split-modal').style.display = 'flex';
+}
+function splitSerialClash(sn, exceptId) {
+  const key = splitNormSn(sn);
+  if (!key) return false;
+  return allRecords.some(r => r.id !== exceptId && splitNormSn(r.fields['序號']) === key);
 }
 async function saveSplit() {
   const rec = allRecords.find(x => x.id === splitId); if (!rec) return;
-  const v = id => document.getElementById(id).value.trim();
-  const body = v('split-body'), lens = v('split-lens'), sn = v('split-lens-sn');
-  if (!body || !lens) { alert('請填機身和鏡頭的名稱'); return; }
-  if (!sn) { alert('請填鏡頭的序號（上架要用）'); return; }
-  if (allRecords.some(r => String(r.fields['序號'] || '').replace(/^0+/, '') === sn.replace(/^0+/, '')) && !confirm(`序號 ${sn} 已經有一筆紀錄了，確定還要用這個序號嗎？`)) return;
-  const f = rec.fields;
-  const copy = ['交易日期', '貨品來源', '新舊程度', '盒單', '原廠保固', '店保', '經手人員', '進貨管道'];
-  const lensFields = {'器材一': lens, '序號': sn};
-  copy.forEach(k => { if (f[k]) lensFields[k] = f[k]; });
-  if (Number(v('split-lens-price')) > 0) lensFields['售價'] = Number(v('split-lens-price'));
-  if (f['上架飛鼠']) lensFields['上架飛鼠'] = true;
+  const items = [splitItemFromForm('a'), splitItemFromForm('b')];
+  const errors = splitFormErrors(items, rec.fields['收購總金額']);
+  if (errors.length) { alert(errors.join('\n')); return; }
+  const clashes = items.map(it => it.serial).filter(sn => splitSerialClash(sn, rec.id));
+  if (clashes.length && !confirm(`序號 ${clashes.join('、')} 已經有別的紀錄了，確定還要用嗎？`)) return;
+  const btn = document.getElementById('split-save');
+  btn.disabled = true; btn.textContent = '拆開中…';
   try {
-    const r1 = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: lensFields})});
-    const d1 = await r1.json().catch(() => ({}));
-    if (!r1.ok) throw new Error((d1.error && (d1.error.message || d1.error)) || r1.status);
-    const bodyFields = {'器材一': body, '商品介紹': '', '品類': null};
-    if (Number(v('split-body-price')) > 0) bodyFields['售價'] = Number(v('split-body-price'));
-    const r2 = await adminFetch(`?id=${rec.id}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: bodyFields})});
-    if (!r2.ok) throw new Error('機身那筆沒改成功（鏡頭已新增），請手動把名稱改成：' + body);
+    const res = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'split', id: rec.id, items})});
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = Array.isArray(data.errors) ? data.errors.join('\n') : (typeof data.error === 'string' ? data.error : (data.error && data.error.message) || res.status);
+      throw new Error(msg);
+    }
+    if (data.kept) {
+      const idx = allRecords.findIndex(x => x.id === rec.id);
+      if (idx >= 0) allRecords[idx] = data.kept;
+    }
+    if (data.created && data.created.id) {
+      allRecords = allRecords.filter(x => x.id !== data.created.id);
+      allRecords.unshift(data.created);
+    }
     document.getElementById('split-modal').style.display = 'none';
-    showToast(`✂️ 已拆開：${body}　＋　${lens}`);
-    loadRecords();
-  } catch (e) { alert('拆開失敗：' + e.message); }
+    try { await loadRecords(); } catch (e) {}
+    const filter = document.getElementById('price-filter');
+    if (filter) filter.value = 'today';
+    const from = document.getElementById('price-from'), to = document.getElementById('price-to');
+    if (from) from.value = '';
+    if (to) to.value = '';
+    priceMonth = 'all';
+    switchTab('price');
+    showToast(`✂️ 已拆成兩筆，放進今天的收購：${items[0].name}　＋　${items[1].name}`);
+  } catch (e) {
+    alert('拆開失敗：' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '拆開';
+  }
 }
 
 async function posUnmarkOne(id) {
