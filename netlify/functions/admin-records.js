@@ -2,8 +2,10 @@
 // GET  ?offset=xxx      讀取一頁紀錄（每頁 100 筆）
 // PATCH ?id=recXXXX     更新一筆紀錄的欄位
 // POST                  單筆新增商品（維修回來、面交、寄賣等不是從合約網站來的）
+// POST {action:'split'}  一筆拆成兩筆：伺服器從原本那筆抄欄位，不讓畫面自己組客人資料
 // 不提供刪除；每個請求都要帶正確的後台密碼（x-admin-password）。
 import { adminAuthResult, adminAuthResponse } from '../lib/auth.js';
+import { executeSplit } from '../lib/split-record.js';
 
 const BASE_ID = 'appAuc0SgpUMOFLsv';
 const TABLE_ID = 'tblnOp2xI0RPOAR3J';
@@ -53,6 +55,20 @@ export default async (req) => {
   if (req.method === 'POST') {
     let body;
     try { body = await req.json(); } catch { return Response.json({ error: '資料格式錯誤' }, { status: 400 }); }
+    if (body && body.action === 'split') {
+      const id = String(body.id || '');
+      if (!/^rec[A-Za-z0-9]{14}$/.test(id)) {
+        return Response.json({ error: '紀錄 ID 錯誤' }, { status: 400 });
+      }
+      const result = await executeSplit({
+        id,
+        items: body.items,
+        fetchImpl: fetch,
+        airtableUrl: AIRTABLE_URL,
+        token,
+      });
+      return Response.json(result.body, { status: result.status });
+    }
     const f = body && body.fields;
     if (!f || typeof f !== 'object' || Array.isArray(f)) return Response.json({ error: '缺少 fields' }, { status: 400 });
     if (!String(f['器材一'] || '').trim()) return Response.json({ error: '請填器材名稱' }, { status: 400 });
