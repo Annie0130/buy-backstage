@@ -1,6 +1,6 @@
 {
- "version": "20261205-1705",
- "note": "沒有黑畫面也可以：控制台預覽頁手動分組",
+ "version": "20261213-1830",
+ "note": "自動下架修正：已下架判斷、SPU 找不到改用名稱序號",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "5e7c1873350e7b95cd37b86f38dfff18d63fe369bedb182d8c05dc5196433447"
+   "sha256": "3700e3f3764cf0d88bd7fb9314074fe7178d4f9957717ffd3bd0bc438d14d112"
   },
   {
    "path": "使用說明.txt",
