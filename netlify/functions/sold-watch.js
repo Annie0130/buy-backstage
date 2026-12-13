@@ -141,24 +141,34 @@ async function notifyOrphans(list) {
   await pushLine(`⚠️ 林相攝影 賣掉但沒辦法自動下架\n這幾件 POS 今天賣掉了，官網還在賣，但收購紀錄和 POS 庫存都找不到這個序號：\n${list.map((x) => '・' + x).join('\n')}\n請到飛鼠手動下架。`);
 }
 
-export default async () => {
-  if (!PP_ID() || !PP_KEY() || !process.env.AIRTABLE_TOKEN) { console.log('自動下架：還沒設定銀豹金鑰或 AIRTABLE_TOKEN'); return new Response('not configured'); }
-  try {
-    const tickets = await ticketsToday();
-    // 每天第一次（台灣 14:00 那次）：昨天的也查一次（多用 1 次 API），昨晚最後一次檢查之後才結帳的不會漏掉
-    const now = new Date();
-    if (now.getUTCHours() === 6 && now.getUTCMinutes() < 30) {
-      const y = new Date(Date.now() + 8 * 3600e3 - 864e5).toISOString().slice(0, 10);
-      tickets.push(...(await ticketsToday(y).catch((e) => { console.log('昨天的銷售單讀不到：' + e.message); return []; })));
-    }
-    const sold = soldBarcodes(tickets);
-    const marked = sold.length ? await markSold(sold) : [];
-    console.log(`自動下架：今天賣出 ${sold.length} 件，標待下架 ${marked.length} 件${marked.length ? '：' + marked.join('、') : ''}`);
+// 跑一次：今天（＋需要時昨天）賣掉的標待下架；後台「🔔 立刻檢查今天賣掉的」也呼叫這個
+export async function runSoldWatch({ withYesterday = false, notify = true } = {}) {
+  const tickets = await ticketsToday();
+  if (withYesterday) {
+    const y = new Date(Date.now() + 8 * 3600e3 - 864e5).toISOString().slice(0, 10);
+    tickets.push(...(await ticketsToday(y).catch((e) => { console.log('昨天的銷售單讀不到：' + e.message); return []; })));
+  }
+  const sold = soldBarcodes(tickets);
+  const marked = sold.length ? await markSold(sold) : [];
+  console.log(`自動下架：賣出 ${sold.length} 件，標待下架 ${marked.length} 件${marked.length ? '：' + marked.join('、') : ''}`);
+  const orphansAll = marked.orphans || [];
+  if (notify) {
     const recent = recentBarcodes(tickets);
-    const orphans = (marked.orphans || []).filter((k) => recent.has(k));
+    const orphans = orphansAll.filter((k) => recent.has(k));
     if (orphans.length && lineReady()) await notifyOrphans(orphans).catch((e) => console.log('沒傳出去：' + e.message));
     const nf = await notifyDelistFailures().catch((e) => { console.log('下架失敗通知沒傳出去：' + e.message); return 0; });
     if (nf) console.log(`自動下架失敗 ${nf} 件，已傳 LINE`);
+  }
+  return { sold, marked: [...marked], orphans: orphansAll };
+}
+export const soldWatchReady = () => !!(PP_ID() && PP_KEY() && process.env.AIRTABLE_TOKEN);
+
+export default async () => {
+  if (!soldWatchReady()) { console.log('自動下架：還沒設定銀豹金鑰或 AIRTABLE_TOKEN'); return new Response('not configured'); }
+  try {
+    // 每天第一次（台灣 14:00 那次）：昨天的也查一次（多用 1 次 API），昨晚最後一次檢查之後才結帳的不會漏掉
+    const now = new Date();
+    await runSoldWatch({ withYesterday: now.getUTCHours() === 6 && now.getUTCMinutes() < 30 });
   } catch (e) { console.log('自動下架失敗：' + e.message); }
   return new Response('ok');
 };

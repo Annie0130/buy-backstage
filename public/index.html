@@ -293,6 +293,7 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       <span id="price-count" style="font-size:12px;color:#6b6b63"></span>
       <span id="pospal-status" style="font-size:12px;color:#8a96a5;margin-left:auto"></span>
       <span class="api-usage" style="font-size:12px;cursor:pointer" onclick="pospalUsage()" title="點一下更新"></span>
+      <button onclick="soldWatchRun()" style="padding:5px 10px;background:#fff;border:1px solid #d9480f;color:#d9480f;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="馬上查一次銀豹今天賣掉的，飛鼠還在架上的標「待下架」（約 1 次銀豹 API）；控制台開著就會去下架">🔔 立刻檢查今天賣掉的</button>
       <button onclick="dailyCheckTest()" style="padding:5px 10px;background:#fff;border:1px solid #1971c2;color:#1971c2;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="馬上比對一次：今天＋昨天開的保固書，POS 有沒有結帳（不傳 LINE，用約 2 次銀豹 API）">🧪 測試每日核對</button>
       <button onclick="lineTest()" style="padding:5px 10px;background:#fff;border:1px solid #06c755;color:#06893a;border-radius:7px;font-size:12px;cursor:pointer;font-family:inherit" title="傳一則測試訊息到店裡 LINE 群組">📨 測試 LINE 群組</button>
     </div>
@@ -1306,6 +1307,17 @@ function pricingRows() {
     if (mode === '30') return d >= since;
     return true;
   }).sort((a, b) => String(b.fields['交易日期'] || b.createdTime).localeCompare(String(a.fields['交易日期'] || a.createdTime)));
+}
+async function soldWatchRun() {
+  try {
+    showToast('查銀豹今天的銷售單…');
+    const res = await adminFetch('', {method: 'POST'}, '/.netlify/functions/sold-watch-run');
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || res.status);
+    alert(`今天銀豹賣出 ${d.sold.length} 件${d.sold.length ? '：' + d.sold.join('、') : ''}\n\n這次新標「待下架」${d.marked.length} 件${d.marked.length ? '：' + d.marked.join('、') : ''}`
+      + (d.orphans.length ? `\n\n⚠️ 收購紀錄和 POS 庫存都找不到、官網還在賣（要手動下架）：${d.orphans.join('、')}` : '')
+      + '\n\n（已經是待下架／已下架的不會重複標；控制台開著就會去飛鼠下架）');
+  } catch (e) { alert('❌ 檢查失敗：' + e.message); }
 }
 async function dailyCheckTest() {
   try {
