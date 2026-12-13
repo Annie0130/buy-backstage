@@ -2363,32 +2363,35 @@ async function draftTargets() {
   }
   return out;
 }
-async function openDraftEditor(page, serial, { useSearch = false } = {}) {
-  // 商品管理 → 商品列表 → 「草稿」分頁
-  // 直接用網址打開商品列表（在編輯頁時左側選單會收起來，點選單不可靠）
+// 打開飛鼠「商品管理 → 商品列表」（有「全部 (N)／有效／草稿」分頁的那頁；/admin/product 可能是「商品總覽」，不一樣）
+async function gotoFeishuProductList(page) {
+  const isList = async () => (await page.getByText(/^\s*全部\s*[（(]\s*[\d,]+\s*[)）]\s*$/).first().isVisible().catch(() => false))
+    && (await page.getByText('商品列表', { exact: true }).first().isVisible().catch(() => false));
+  if (await isList()) return;
   const origin = (() => { try { return new URL(page.url()).origin; } catch (e) { return ''; } })();
-  let opened = false;
-  if (/^https?:/.test(origin)) {
-    await page.goto(origin + '/admin/product', { waitUntil: 'domcontentloaded' }).catch(() => {});
-    opened = await page.locator('table, input[placeholder*="搜尋"]').first().waitFor({ timeout: 10000 }).then(() => true, () => false);
-  }
-  if (!opened) {
+  if (/^https?:/.test(origin)) await page.goto(origin + '/admin/product', { waitUntil: 'domcontentloaded' }).catch(() => {});   // 先到有左邊選單的頁面（編輯頁選單會收起來）
+  await page.waitForTimeout(1200);
+  for (let t = 0; t < 2 && !(await isList()); t++) {
     const listLink = page.getByText('商品列表', { exact: true }).first();
-    if (!(await listLink.isVisible().catch(() => false))) {
-      await page.getByText('商品管理', { exact: true }).first().click({ timeout: 8000 }).catch(() => {});
-      await page.waitForTimeout(800);
-    }
-    await listLink.click({ timeout: 10000 }).catch(() => { throw new Error('找不到左側選單的「商品列表」，請確認已登入飛鼠'); });
+    if (!(await listLink.isVisible().catch(() => false))) { await page.getByText('商品管理', { exact: true }).first().click({ timeout: 8000 }).catch(() => {}); await page.waitForTimeout(800); }
+    await listLink.click({ timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(2000);
   }
-  await page.waitForTimeout(1500);
+  if (!(await isList())) throw new Error('打不開飛鼠的「商品管理 → 商品列表」，請確認已登入飛鼠');
+}
+// 在商品列表上方搜尋列打序號，等列表出現這個序號（最多 12 秒）
+async function searchFeishuList(page, serial) {
+  const box = page.getByPlaceholder(/搜尋/).first();
+  if (!(await box.isVisible().catch(() => false))) return;
+  await box.fill(String(serial)); await box.press('Enter');
+  await page.locator('xpath=//tbody/tr[contains(., ' + JSON.stringify(String(serial)) + ')]').first().waitFor({ timeout: 12000 }).catch(() => {});
+  await page.waitForTimeout(800);
+}
+async function openDraftEditor(page, serial, { useSearch = false } = {}) {
+  // 商品管理 → 商品列表（已上架的用上方搜尋列找序號；草稿就點「草稿」分頁）
+  await gotoFeishuProductList(page);
   if (useSearch) {
-    // 已上架的商品很多，用上方的搜尋框找序號
-    const box = page.getByPlaceholder(/搜尋/).first();
-    if (await box.isVisible().catch(() => false)) {
-      await box.fill(String(serial));
-      await box.press('Enter');
-      await page.waitForTimeout(2500);
-    }
+    await searchFeishuList(page, serial);
   } else {
     const tab = page.getByText(/^\s*草稿\s*[（(]\s*\d+\s*[)）]\s*$/).first();
     if (await tab.isVisible().catch(() => false)) { await tab.click(); await page.waitForTimeout(1500); }
@@ -3481,11 +3484,8 @@ async function descFixMain(serials) {
 // 下架＝隱藏（資料、照片留在飛鼠）。做完一定到官網確認真的看不到，才算成功；
 // 飛鼠畫面上找不到下架方法時，拍照存診斷檔，列在最後請老闆手動下架。
 async function feishuProductList(page, serial) {
-  const origin = (() => { try { return new URL(page.url()).origin; } catch (e) { return ''; } })();
-  if (/^https?:/.test(origin)) await page.goto(origin + '/admin/product', { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.locator('table, input[placeholder*="搜尋"]').first().waitFor({ timeout: 12000 }).catch(() => {});
-  const box = page.getByPlaceholder(/搜尋/).first();
-  if (await box.isVisible().catch(() => false)) { await box.fill(String(serial)); await box.press('Enter'); await page.waitForTimeout(2500); }
+  await gotoFeishuProductList(page);   // 左邊「商品管理 → 商品列表」，不是「商品總覽」
+  await searchFeishuList(page, serial);
   const rows = page.locator('xpath=//tr[.//*[normalize-space(text())=' + JSON.stringify(String(serial)) + ']]');
   const n = await rows.count();
   if (!n) {
