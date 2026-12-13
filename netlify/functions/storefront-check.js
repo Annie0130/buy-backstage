@@ -7,7 +7,8 @@ async function onStorefront(sn) {
     const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(sn)}/x`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) });
     if (res.status === 404) return false;
     if (!res.ok) return null;
-    return (await res.text()).includes(`【${sn}】`);
+    const html = await res.text();
+    return html.includes(`【${sn}】`) && !/class="stock-out"/.test(html);   // 飛鼠下架後頁面還在，只是有「下架」標籤
   } catch { return null; }
 }
 

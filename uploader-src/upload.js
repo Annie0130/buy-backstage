@@ -2752,7 +2752,8 @@ async function isOnStorefront(serial, { fresh = false } = {}) {
   if (!fresh && c && Date.now() - c.t < (c.live ? 30 : 5) * 60 * 1000) return c.live;
   try {
     const res = await fetchRetry(`https://linscam.fslol.com/product/${encodeURIComponent(serial)}/x`, { headers: { 'User-Agent': 'Mozilla/5.0' } }, 2);
-    const live = res.status === 200 && (await res.text()).includes(`【${serial}】`);
+    const html = res.status === 200 ? await res.text() : '';
+    const live = html.includes(`【${serial}】`) && !/class="stock-out"/.test(html);   // 下架後頁面還在，只是有「下架」標籤
     sfCache()[serial] = { live, t: Date.now() };
     try { fs.writeFileSync(SF_CACHE_FILE, JSON.stringify(SF_CACHE)); } catch (e) {}
     return live;
@@ -3487,7 +3488,16 @@ async function feishuProductList(page, serial) {
   if (await box.isVisible().catch(() => false)) { await box.fill(String(serial)); await box.press('Enter'); await page.waitForTimeout(2500); }
   const rows = page.locator('xpath=//tr[.//*[normalize-space(text())=' + JSON.stringify(String(serial)) + ']]');
   const n = await rows.count();
-  if (!n) throw new Error(`飛鼠商品列表搜尋不到 SPU ${serial}`);
+  if (!n) {
+    // SPU 欄不是這個序號（以前手動上架的，SPU 沒填或填別的）：改找商品名稱裡有「【序號】」或「#序號」的那一列
+    const sn = String(serial), re = new RegExp('(^|[^0-9A-Za-z])' + sn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![0-9A-Za-z])', 'i');
+    const cand = page.locator('xpath=//tbody/tr[contains(., ' + JSON.stringify(sn) + ')]');
+    const hit = [];
+    for (let k = 0, m = await cand.count(); k < m; k++) if (re.test(await cand.nth(k).innerText().catch(() => ''))) hit.push(cand.nth(k));
+    if (hit.length === 1) { console.log(`   ℹ️ SPU 欄沒有 ${sn}，用商品名稱裡的序號找到了`); return hit[0]; }
+    if (hit.length > 1) throw new Error(`飛鼠商品列表有 ${hit.length} 筆名稱裡有 ${sn}，請手動處理`);
+    throw new Error(`飛鼠商品列表搜尋不到 SPU ${serial}`);
+  }
   if (n > 1) throw new Error(`飛鼠商品列表有 ${n} 筆都是 SPU ${serial}，請手動處理`);
   return rows.first();
 }
@@ -3648,7 +3658,7 @@ async function storefrontPriceOf(sn) {
       const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x?t=${Date.now()}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
       if (!res.ok) continue;
       const html = await res.text();
-      if (!html.includes(`【${s}】`)) continue;
+      if (!html.includes(`【${s}】`) || /class="stock-out"/.test(html)) continue;   // 已下架的不算
       const m = html.match(/og:price:amount"\s+content="(\d+(?:\.\d+)?)"/) || html.match(/"price":\s*(\d+(?:\.\d+)?)/);
       if (m) return Number(m[1]);
     } catch (e) {}

@@ -1,11 +1,11 @@
 // 賣掉自動下架（第一段）：營業時間每 30 分鐘查一次銀豹「今天」的銷售單（1 次 API），
 // 賣掉（沒有退貨）的序號，如果飛鼠還是「已上架」，就把飛鼠狀態改成「待下架」，POS 庫存標「已售出」。
 // 真正到飛鼠下架由老闆電腦上的上架程式控制台做（每 30 分鐘看有沒有「待下架」）。
-// 台灣 14:00～21:30 → UTC 06:00～13:30
+// 台灣 14:00～23:30 → UTC 06:00～15:30（打烊前賣的也抓得到）；每天第一次（14:00）順便查昨天，昨晚最後一次之後才賣的也會補標
 import crypto from 'node:crypto';
 import { pushLine, lineReady } from '../lib/line.js';
 
-export const config = { schedule: '*/30 6-13 * * *' };
+export const config = { schedule: '*/30 6-15 * * *' };
 
 const PP_ID = () => process.env.POSPAL_APP_ID || process.env.POSPAL_APPID;
 const PP_KEY = () => process.env.POSPAL_APP_KEY || process.env.POSPAL_APPKEY;
@@ -16,8 +16,8 @@ const POS = { base: process.env.AIRTABLE_POS_BASE_ID || 'appbohLgY8zi2592Z', tab
 const tpeDate = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const nz = (s) => String(s || '').trim().toUpperCase().replace(/^0+/, '');
 
-async function ticketsToday() {
-  const day = tpeDate(), out = [];
+async function ticketsToday(day = tpeDate()) {
+  const out = [];
   let post;
   for (let page = 0; page < 10; page++) {
     const body = JSON.stringify({ appId: PP_ID(), startTime: `${day} 00:00:00`, endTime: `${day} 23:59:59`, ...(post ? { postBackParameter: post } : {}) });
@@ -60,7 +60,8 @@ async function onStorefront(sn) {
   for (const s of [...new Set([sn, sn.replace(/^0+(?=\d)/, '')])]) {
     try {
       const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) });
-      if (res.ok && (await res.text()).includes(`【${s}】`)) return true;
+      const html = res.ok ? await res.text() : '';
+      if (html.includes(`【${s}】`) && !/class="stock-out"/.test(html)) return true;   // 已下架的頁面還在、有「下架」標籤，不算在賣
     } catch {}
   }
   return false;
@@ -144,6 +145,12 @@ export default async () => {
   if (!PP_ID() || !PP_KEY() || !process.env.AIRTABLE_TOKEN) { console.log('自動下架：還沒設定銀豹金鑰或 AIRTABLE_TOKEN'); return new Response('not configured'); }
   try {
     const tickets = await ticketsToday();
+    // 每天第一次（台灣 14:00 那次）：昨天的也查一次（多用 1 次 API），昨晚最後一次檢查之後才結帳的不會漏掉
+    const now = new Date();
+    if (now.getUTCHours() === 6 && now.getUTCMinutes() < 30) {
+      const y = new Date(Date.now() + 8 * 3600e3 - 864e5).toISOString().slice(0, 10);
+      tickets.push(...(await ticketsToday(y).catch((e) => { console.log('昨天的銷售單讀不到：' + e.message); return []; })));
+    }
     const sold = soldBarcodes(tickets);
     const marked = sold.length ? await markSold(sold) : [];
     console.log(`自動下架：今天賣出 ${sold.length} 件，標待下架 ${marked.length} 件${marked.length ? '：' + marked.join('、') : ''}`);

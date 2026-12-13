@@ -37,7 +37,7 @@ async function storefrontPrice(sn) {
       const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) continue;
       const html = await res.text();
-      if (!html.includes(`【${s}】`)) continue;
+      if (!html.includes(`【${s}】`) || /class="stock-out"/.test(html)) continue;   // 已下架（頁面還在、有「下架」標籤）不算
       const m = html.match(/og:price:amount"\s+content="(\d+(?:\.\d+)?)"/) || html.match(/"price":\s*(\d+(?:\.\d+)?)/);
       if (m) return Number(m[1]);
     } catch {}
