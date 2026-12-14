@@ -109,7 +109,7 @@ const CONFIG = {
   // ---- 蝦皮同步（同步資訊區塊的蝦皮那一列）----
   shopee: {
     enable: true,          // 自動填蝦皮自訂價格
-    markup: 1.18,          // 蝦皮抽成：售價 × 1.18
+    markup: 1.2,           // 蝦皮抽成：售價 × 1.2（2026/12/14 老闆改，原本 1.18）
     roundTo: 100,          // 無條件進位到百位（7,080 → 7,100）
     highPrice: 15000,      // 售價 ≥ 這個金額：自訂價格留空（用原價），並提醒到蝦皮把最低購買數量改 3
     autoAfterListing: false, // 上架後要不要自動跑蝦皮補資料（false＝不跑，等你確認蝦皮都出現後自己按）
@@ -1184,7 +1184,7 @@ function shopeePrice(price) {
   const p = Number(price);
   const { markup, roundTo, highPrice } = CONFIG.shopee;
   if (!p || p >= highPrice) return '';
-  return String(Math.ceil((p * markup) / roundTo) * roundTo);
+  return String(Math.ceil(Math.round(p * markup * 100) / 100 / roundTo) * roundTo); // 先四捨五入到小數兩位，避免 1.2 的小數誤差多進一百
 }
 
 // 同步資訊：找到「蝦皮」那一列，打開同步開關、填自訂價格
@@ -2978,7 +2978,7 @@ async function openEditBySerial(ctx, page, serial) {
   return p;
 }
 
-// 飛鼠編輯頁：把同步資訊「蝦皮」那列的自訂價格改成符合規則（15000 以下 ×1.18；以上清空＝用原價）
+// 飛鼠編輯頁：把同步資訊「蝦皮」那列的自訂價格改成符合規則（15000 以下 ×1.2；以上清空＝用原價）
 async function fixFeishuShopeePrice(page, price) {
   const n = Number(price);
   if (!n) return '';
@@ -3022,7 +3022,7 @@ async function setMinQty(p, want = SHOPEE.minQty) {
   return before;
 }
 
-// 蝦皮價格檢查：應該是多少 → 15000 以下 售價×1.18 進位到百；15000 以上 原價
+// 蝦皮價格檢查：應該是多少 → 15000 以下 售價×1.2 進位到百；15000 以上 原價
 function expectedShopeePrice(price) {
   const n = Number(price);
   if (!n) return 0;

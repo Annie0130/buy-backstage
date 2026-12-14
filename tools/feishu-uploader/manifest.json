@@ -1,6 +1,6 @@
 {
- "version": "20261213-1840",
- "note": "下架改走 商品管理→商品列表 搜尋",
+ "version": "20261214-1256",
+ "note": "蝦皮加價改成 ×1.2",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -20,7 +20,7 @@
   {
    "path": "panel.html",
    "url": "f03.html.txt",
-   "sha256": "f269730a1e9e69d98ca93b8c2ccec6838f8ffb8f7d776a6d4073af9cd42b7310"
+   "sha256": "6b291b504959335d3fc8494b110e304fbda6a077c1f8c55d5b1ca78cf1f3095a"
   },
   {
    "path": "panel.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "c84441171d5077df65f824d0a652f5fd45e1237e2670a46f3560826ec5fd9e1a"
+   "sha256": "81e1767bab2b6f8c4936d6601b4497536c1ee9fbf7c1b601ed554a9d5e4360e9"
   },
   {
    "path": "使用說明.txt",
