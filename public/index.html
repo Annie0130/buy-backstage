@@ -3111,8 +3111,17 @@ const printedBadge = f => {
   return `<span title="印卡日期 ${esc(s)}" style="display:inline-block;background:#e8f0fe;color:#0d3b66;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:700;white-space:nowrap">🖨️ 已印 ${esc(s.slice(5).replace('-', '/'))}</span>`;
 };
 
-function printCard() {
+async function printCard() {
   const copies = parseInt(document.getElementById('print-copies').value) || 1;
+  // 卡片上的售價跟系統存的不一樣（改了價還沒按儲存）：先存再印，不然卡是新價、上架卻是舊價
+  const rec0 = allRecords.find(x => x.id === currentCardRecordId);
+  const cardP = parseInt(String(cardData.price || '').replace(/[^\d]/g, '')) || 0, savedP = Number(rec0 && rec0.fields['售價']) || 0;
+  if (rec0 && cardP && cardP !== savedP) {
+    if (!confirm(`⚠️ 卡片上的售價 ${cardP.toLocaleString()} 還沒存進系統（系統現在是 ${savedP ? savedP.toLocaleString() : '沒有售價'}）。\n上架、銀豹都是照系統的價格。\n\n按「確定」＝先存再印；按「取消」＝不印，回去檢查`)) return;
+    await saveCardToAirtable();
+    if ((Number(rec0.fields['售價']) || 0) !== cardP) { alert('售價沒有存成功，這次先不印。請看儲存按鈕旁的訊息。'); return; }
+    alert(`✅ 售價 ${cardP.toLocaleString()} 已存好，請再按一次「🖨️ 列印商品卡」。`); return;   // iPad 等待存檔後直接開新視窗會被擋，請再按一次
+  }
   const cardHtml = buildCardHTML(cardData);
   const allCards = Array(copies).fill(cardHtml).join('\n');
   const rec = allRecords.find(x => x.id === currentCardRecordId);
