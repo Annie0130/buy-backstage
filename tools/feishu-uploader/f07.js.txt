@@ -1823,6 +1823,26 @@ async function main(srcOverride) {
     return;
   }
 
+  // 收購紀錄跟銀豹（POS 庫存）同序號的售價不一樣：印卡是照銀豹的價格，上架是照收購紀錄，先問清楚
+  try {
+    const token = (process.env.AIRTABLE_TOKEN || (fs.existsSync(CONFIG.airtable.tokenFile) ? fs.readFileSync(CONFIG.airtable.tokenFile, 'utf8') : '')).trim();
+    const esc = (x) => String(x).replace(/"/g, '\\"'), nz = (x) => String(x || '').trim().toUpperCase().replace(/^0+/, '');
+    const acq = todo.filter((r) => !r._pos && r['條碼']);
+    const posPrice = new Map();
+    for (let i = 0; i < acq.length; i += 30) {
+      const part = acq.slice(i, i + 30);
+      const pos = await readPosForListing(`OR(${part.map((r) => `{序號}="${esc(r['條碼'])}"`).join(',')})`, token);
+      pos.forEach((p) => { if (Number(p['銷售價']) > 0) posPrice.set(nz(p['條碼']), Number(p['銷售價'])); });
+    }
+    const diff = acq.filter((r) => posPrice.has(nz(r['條碼'])) && posPrice.get(nz(r['條碼'])) !== Number(r['銷售價']));
+    if (diff.length) {
+      console.log('\n⚠️ 這幾件「收購紀錄」跟「銀豹」的售價不一樣（印卡照銀豹、上架照收購紀錄），請確認哪個才對：');
+      diff.forEach((r) => console.log(`   ・${r['商品名稱']}　序號 ${r['條碼']}　收購紀錄 ${r['銷售價'] || '（沒有）'}　銀豹 ${posPrice.get(nz(r['條碼']))}`));
+      const a = await ask('👉 照「收購紀錄」的價格上架，輸入 y 再按 Enter；直接按 Enter＝這幾件先不上架（到收購後台定價表改成正確價格再上）：');
+      if (!/^y/i.test(String(a || '').trim())) todo = todo.filter((r) => !diff.includes(r));
+      if (!todo.length) { console.log('\n沒有要上架的商品。'); return; }
+    }
+  } catch (e) { console.log('   ℹ️ 沒辦法跟銀豹比對售價（' + e.message + '），這次略過比對'); }
   // 售價比成本低、或利潤不到 10%：多半是打錯（例如 60000 打成 45000），先問；直接按 Enter＝這幾件先不上架
   const lowP = todo.filter((r) => { const c = Number(r['進貨價']) || 0, p = Number(r['銷售價']) || 0; return c > 0 && p > 0 && p < c * 1.1; });
   if (lowP.length) {

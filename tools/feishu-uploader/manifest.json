@@ -1,6 +1,6 @@
 {
- "version": "20261217-1246",
- "note": "售價太低（低於成本或利潤不到10%）上架前先問",
+ "version": "20261217-1250",
+ "note": "上架前比對收購紀錄和銀豹售價，不一樣先問",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "b825ecb22ffd093ef44817c5d0ddcc8836e385ef36f1240038482fecf8528f4b"
+   "sha256": "7b70b63760632f3af309c7b25aeec30f9f554931785f4e4c6a0b3bc9c580cf8b"
   },
   {
    "path": "使用說明.txt",
