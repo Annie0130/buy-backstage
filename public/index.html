@@ -577,7 +577,7 @@ const MISSING_KEY = 'missingCheck:v1';
 // 存在這台裝置的瀏覽器：只存序號、名稱等（不存客人資料）；記錄 id 打開時再對回去
 function missingSave() {
   try {
-    const slim = x => ({sn: x.sn, name: x.name, cat: x.cat, price: x.price, st: x.st, src: x.src, recId: x.rec && x.rec.id, acqId: x.acq && x.acq.id, done: x.done || ''});
+    const slim = x => ({sn: x.sn, name: x.name, cat: x.cat, price: x.price, st: x.st, src: x.src, recId: x.rec && x.rec.id, acqId: x.acq && x.acq.id, done: x.done || '', ppStock: x.ppStock});
     localStorage.setItem(MISSING_KEY, JSON.stringify({at: missingData.at, checked: missingData.checked, unknown: missingData.unknown, soldProbably: missingData.soldProbably,
       listedButGone: missingData.listedButGone.map(slim), neverListed: missingData.neverListed.map(slim)}));
   } catch (e) {}
@@ -653,8 +653,41 @@ async function missingCheck() {
     checked: list.length,
     at: new Date().toISOString(),
   };
+  await missingVerifyPospal();
   missingSave();
   renderMissing();
+}
+// 「還在庫、官網找不到」的：逐件到銀豹查現在的庫存。銀豹沒庫存（或停用、找不到）＝賣掉了，POS 庫存標已售出、不列出來
+async function missingVerifyPospal() {
+  const d = missingData, cand = d.listedButGone.filter(x => x.rec && !x.done);
+  if (!cand.length) return;
+  if (!(await apiBudgetOk(cand.length + 1, `到銀豹逐件確認 ${cand.length} 件的庫存`))) return;
+  const sold = [];
+  for (let i = 0; i < cand.length; i += 10) {
+    showToast(`到銀豹確認庫存中… ${i}/${cand.length}`);
+    const part = cand.slice(i, i + 10);
+    let res;
+    try {
+      const r = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'stock', barcodes: part.map(x => x.sn)})}, POSPAL_API);
+      res = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(res.error || r.status);
+    } catch (e) { alert('到銀豹確認庫存失敗：' + e.message + '\n清單裡可能還有已經賣掉的。'); break; }
+    for (const it of res.results || []) {
+      const x = part.find(y => y.sn === it.barcode); if (!x) continue;
+      x.ppStock = it.found ? (it.enable === 1 ? it.stock : '停用') : '找不到';
+      if (!it.found || it.enable !== 1 || !(it.stock > 0)) sold.push(x);
+    }
+    if (res.error) { alert('銀豹回應：' + res.error + '\n剩下的這次沒確認到。'); break; }
+  }
+  for (const x of sold) {
+    try {
+      const r = await adminFetch('?id=' + x.rec.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'狀態': '已售出'}})}, POS_API);
+      if (r.ok) { const now = posRecs.find(p => p.id === x.rec.id); if (now) now.fields['狀態'] = '已售出'; x.rec.fields['狀態'] = '已售出'; }
+    } catch (e) {}
+  }
+  d.listedButGone = d.listedButGone.filter(x => !sold.includes(x));
+  d.soldProbably = (d.soldProbably || 0) + sold.length;
+  if (sold.length) showToast(`銀豹已經沒庫存的 ${sold.length} 件，已標成已售出、不列出來`);
 }
 function renderMissing() {
   const d = missingData; if (!d) return;
@@ -662,7 +695,7 @@ function renderMissing() {
   const show = arr => missingShowAcc ? arr : arr.filter(x => !isAcc(x));
   const A = show(d.listedButGone.filter(x => !x.done && missingStillInStock(x))), B = show(d.neverListed.filter(x => !x.done && missingStillInStock(x)));
   const hidden = [...d.listedButGone, ...d.neverListed].filter(x => !x.done && missingStillInStock(x) && isAcc(x)).length;
-  const row = (x, kind) => `<tr><td style="padding:5px 6px">${esc(x.name)}</td><td style="padding:5px 6px;color:#6b6b63">${esc(x.sn)}</td><td style="padding:5px 6px;color:#6b6b63;white-space:nowrap">${x.price ? 'NT$' + Number(x.price).toLocaleString() : '—'}</td><td style="padding:5px 6px;font-size:11px;color:#8a96a5">${esc(x.st || '—')}</td>
+  const row = (x, kind) => `<tr><td style="padding:5px 6px">${esc(x.name)}</td><td style="padding:5px 6px;color:#6b6b63">${esc(x.sn)}</td><td style="padding:5px 6px;color:#6b6b63;white-space:nowrap">${x.price ? 'NT$' + Number(x.price).toLocaleString() : '—'}</td><td style="padding:5px 6px;font-size:11px;color:#8a96a5">${esc(x.st || '—')}${x.ppStock != null ? `<div style="color:#1971c2">銀豹庫存：${esc(String(x.ppStock))}</div>` : ''}</td>
     <td style="padding:5px 6px;white-space:nowrap"><button onclick="missingFix('${kind}','${esc(x.sn)}',this)" style="padding:3px 8px;border:1px solid #d9480f;background:#fff4e6;color:#d9480f;border-radius:5px;font-size:11px;cursor:pointer;font-family:inherit">${kind === 'A' ? '↩️ 改回待上架' : '🛒 標記上架飛鼠'}</button></td></tr>`;
   const table = (arr, kind) => arr.length ? `<table style="width:100%;border-collapse:collapse;font-size:13px">${arr.map(x => row(x, kind)).join('')}</table>
     <button onclick="missingFixAll('${kind}')" style="margin-top:6px;padding:6px 12px;background:#d9480f;color:#fff;border:none;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">${kind === 'A' ? '↩️ 全部改回待上架' : '🛒 全部標記上架飛鼠'}（${arr.length}）</button>` : '<div style="color:#2b8a3e;font-size:13px">✅ 沒有</div>';

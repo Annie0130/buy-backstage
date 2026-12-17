@@ -184,6 +184,21 @@ export default async (req) => {
       return Response.json({ ok: false, msg: e.message });
     }
   }
+  // 逐件查銀豹現在的庫存（漏上架檢查用，只讀不寫；每件 1～2 次 API）
+  if (body && body.action === 'stock') {
+    const list = (Array.isArray(body.barcodes) ? body.barcodes : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 10);
+    if (!list.length) return Response.json({ error: '缺條碼' }, { status: 400 });
+    const out = [];
+    try {
+      for (const bc of list) {
+        const find = (b) => call('productOpenApi/queryProductByBarcode', { barcode: b }).catch((e) => { if (/次數用完/.test(e.message)) throw e; return null; });
+        let p = await find(bc);
+        if ((!p || !p.uid) && /^0+\d/.test(bc)) p = await find(bc.replace(/^0+/, ''));
+        out.push(p && p.uid ? { barcode: bc, found: true, stock: Number(p.stock) || 0, enable: Number(p.enable) } : { barcode: bc, found: false });
+      }
+    } catch (e) { return Response.json({ results: out, error: e.message }); }
+    return Response.json({ results: out });
+  }
   // 只改銀豹商品的自定義欄位（公/水、快門數欄、盒單）：標籤文字改短後重印用
   if (body && body.action === 'attrs') {
     const barcode = String(body.barcode || '').trim(), cells = body.cells || {};
