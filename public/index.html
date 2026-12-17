@@ -597,6 +597,15 @@ async function missingOpen() {
 }
 async function missingCheck() {
   if (typeof loadPos === 'function' && !posLoaded) { showToast('讀 POS 庫存中…'); await loadPos(); }
+  // POS 庫存要先跟銀豹同步，已經賣掉的才會標成「已售出」、不會列在清單裡
+  let last = 0; try { last = Number(localStorage.getItem('posLastFullSync')) || 0; } catch (e) {}
+  if (typeof posSyncPospal === 'function' && Date.now() - last > 60 * 60 * 1000) {
+    const ago = last ? `上次同步是 ${new Date(last).toLocaleString('zh-TW', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'})}` : '這台電腦還沒同步過';
+    if (confirm(`檢查前要先從銀豹同步庫存嗎？（${ago}）\n已經賣掉的要先同步，才不會被列成「官網找不到」。\n\n按「確定」＝先同步再檢查（建議）；按「取消」＝直接檢查`)) {
+      document.getElementById('missing-modal')?.remove();
+      await posSyncPospal();
+    }
+  }
   for (let t = 0; t < 50 && !(typeof posRecs !== 'undefined' && posRecs.length); t++) await new Promise(x => setTimeout(x, 200));
   const gone = (st) => /已下架|待下架/.test(st || '');
   const items = new Map();   // key＝序號（去開頭 0）
@@ -4696,6 +4705,7 @@ async function posImportRows(rows, label, canMarkSold) {
       await new Promise(x => setTimeout(x, 250));
     }
     posProg(`✅ ${label}同步完成：新增 ${nNew}、更新 ${nUpd}、標已售出 ${nSold}`);
+    if (canMarkSold) { try { localStorage.setItem('posLastFullSync', String(Date.now())); } catch (e) {} }
     await loadPos();
     if (priceChanged.length) await posPriceChangedFromPos(priceChanged);
   } catch (e) {
