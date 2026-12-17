@@ -593,7 +593,16 @@ function missingLoad() {
 }
 async function missingOpen() {
   if (!missingData) missingData = missingLoad();
+  // 上次檢查之後又從銀豹同步過：舊結果不準了，直接重新檢查
+  let last = 0; try { last = Number(localStorage.getItem('posLastFullSync')) || 0; } catch (e) {}
+  if (missingData && last > Date.parse(missingData.at || 0)) { showToast('銀豹同步過了，重新檢查中…'); await missingCheck(); return; }
   if (missingData) renderMissing(); else await missingCheck();
+}
+// POS 庫存現在已經不是「在庫」的（同步後標成已售出）：不要再列出來
+function missingStillInStock(x) {
+  if (!x.rec || typeof posRecs === 'undefined' || !posRecs.length) return true;
+  const now = posRecs.find(r => r.id === x.rec.id);
+  return !!now && (now.fields['狀態'] || '在庫') === '在庫';
 }
 async function missingCheck() {
   if (typeof loadPos === 'function' && !posLoaded) { showToast('讀 POS 庫存中…'); await loadPos(); }
@@ -651,8 +660,8 @@ function renderMissing() {
   const d = missingData; if (!d) return;
   const isAcc = x => /配件|器材租金/.test(x.cat) || (x.price > 0 && x.price < 3000);
   const show = arr => missingShowAcc ? arr : arr.filter(x => !isAcc(x));
-  const A = show(d.listedButGone.filter(x => !x.done)), B = show(d.neverListed.filter(x => !x.done));
-  const hidden = d.listedButGone.length + d.neverListed.length - A.length - B.length;
+  const A = show(d.listedButGone.filter(x => !x.done && missingStillInStock(x))), B = show(d.neverListed.filter(x => !x.done && missingStillInStock(x)));
+  const hidden = [...d.listedButGone, ...d.neverListed].filter(x => !x.done && missingStillInStock(x) && isAcc(x)).length;
   const row = (x, kind) => `<tr><td style="padding:5px 6px">${esc(x.name)}</td><td style="padding:5px 6px;color:#6b6b63">${esc(x.sn)}</td><td style="padding:5px 6px;color:#6b6b63;white-space:nowrap">${x.price ? 'NT$' + Number(x.price).toLocaleString() : '—'}</td><td style="padding:5px 6px;font-size:11px;color:#8a96a5">${esc(x.st || '—')}</td>
     <td style="padding:5px 6px;white-space:nowrap"><button onclick="missingFix('${kind}','${esc(x.sn)}',this)" style="padding:3px 8px;border:1px solid #d9480f;background:#fff4e6;color:#d9480f;border-radius:5px;font-size:11px;cursor:pointer;font-family:inherit">${kind === 'A' ? '↩️ 改回待上架' : '🛒 標記上架飛鼠'}</button></td></tr>`;
   const table = (arr, kind) => arr.length ? `<table style="width:100%;border-collapse:collapse;font-size:13px">${arr.map(x => row(x, kind)).join('')}</table>
