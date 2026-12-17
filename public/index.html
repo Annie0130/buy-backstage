@@ -1534,6 +1534,17 @@ async function serialSave(inp) {
     if ('銀豹建檔' in fields) renderPricing();
   } catch (e) { inp.value = old; msg.textContent = '❌ ' + e.message; msg.style.color = '#c0392b'; }
 }
+// 售價太低（低於成本，或利潤不到 10%）：要按兩次確定才存，避免打錯（例如 60000 打成 45000）
+function lowPriceOk(rec, num) {
+  if (!rec || !(num > 0)) return true;
+  const f = rec.fields, cost = (Number(f['收購總金額']) || 0) + (Number(f['維修費用']) || 0);
+  if (!(cost > 0) || num >= cost * 1.1) return true;
+  const pct = Math.round((num - cost) / cost * 1000) / 10;
+  const what = num <= cost ? '⚠️ 售價比成本還低！' : `⚠️ 利潤只有 ${pct}%（不到 10%）`;
+  const info = `${f['器材一'] || ''}　${f['序號'] || ''}\n成本（進貨價）：${cost.toLocaleString()}\n你打的售價：${num.toLocaleString()}\n利潤：${(num - cost).toLocaleString()}（${pct}%）`;
+  if (!confirm(`${what}\n\n${info}\n\n確定是這個價格嗎？`)) return false;
+  return confirm(`再確認一次：真的要用 ${num.toLocaleString()} 嗎？\n（按「取消」就不存，回去改）`);
+}
 async function priceSave(inp, next) {
   const id = inp.dataset.id, rec = allRecords.find(x => x.id === id); if (!rec) return;
   const tr = inp.closest('tr'), msg = tr.querySelector('.pmsg');
@@ -1541,6 +1552,11 @@ async function priceSave(inp, next) {
   const goNext = () => { if (!next) return; const all = [...document.querySelectorAll('#price-list input.pp')]; const k = all.indexOf(inp); if (all[k + 1]) { all[k + 1].focus(); all[k + 1].select(); } };
   const oldNum = Number(rec.fields['售價']) || 0;
   if (num === oldNum) { goNext(); return; }   // 沒改就不存
+  if (inp.dataset.asking) return;   // 確認視窗開著時，失去焦點又觸發一次的不理
+  inp.dataset.asking = '1';
+  const okLow = lowPriceOk(rec, num);
+  delete inp.dataset.asking;
+  if (!okLow) { inp.value = oldNum || ''; msg.textContent = '沒存（售價太低）'; msg.style.color = '#8a96a5'; inp.focus(); inp.select(); return; }
   inp.value = v;
   msg.textContent = '存檔中…'; msg.style.color = '#8a96a5';
   try {
@@ -2980,6 +2996,8 @@ async function saveCardToAirtable() {
     else if (was === '寄賣') fields['進貨管道'] = ''; }
   fields['CCD／Y2K'] = cardData.ccd || null;
   if (cardData.price) fields['售價'] = parseInt(cardData.price) || 0;
+  { const r0 = allRecords.find(r => r.id === currentCardRecordId), np = Number(fields['售價']) || 0;
+    if (r0 && np && np !== (Number(r0.fields['售價']) || 0) && !lowPriceOk(r0, np)) { status.style.color = '#c0392b'; status.textContent = '沒存：售價太低，請改好再存'; btn.disabled = false; btn.textContent = '💾 儲存到 Airtable'; return; } }
   // 配件清單：合併勾選的 always_acc 與手動填寫的配件
   const checkedAlways = cardAlwaysAcc(cardData).filter(a => cardAccChecked[a]);
   const accExtra = (cardData.acc || '').trim();

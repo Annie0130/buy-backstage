@@ -1,6 +1,6 @@
 {
- "version": "20261214-1256",
- "note": "蝦皮加價改成 ×1.2",
+ "version": "20261217-1246",
+ "note": "售價太低（低於成本或利潤不到10%）上架前先問",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "81e1767bab2b6f8c4936d6601b4497536c1ee9fbf7c1b601ed554a9d5e4360e9"
+   "sha256": "b825ecb22ffd093ef44817c5d0ddcc8836e385ef36f1240038482fecf8528f4b"
   },
   {
    "path": "使用說明.txt",

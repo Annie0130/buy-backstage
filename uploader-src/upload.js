@@ -1823,6 +1823,15 @@ async function main(srcOverride) {
     return;
   }
 
+  // 售價比成本低、或利潤不到 10%：多半是打錯（例如 60000 打成 45000），先問；直接按 Enter＝這幾件先不上架
+  const lowP = todo.filter((r) => { const c = Number(r['進貨價']) || 0, p = Number(r['銷售價']) || 0; return c > 0 && p > 0 && p < c * 1.1; });
+  if (lowP.length) {
+    console.log('\n⚠️ 這幾件售價太低（比成本低，或利潤不到 10%），請確認是不是打錯：');
+    lowP.forEach((r) => { const c = Number(r['進貨價']), p = Number(r['銷售價']); console.log(`   ・${r['商品名稱']}　序號 ${r['條碼']}　成本 ${c}　售價 ${p}　利潤 ${Math.round((p - c) / c * 1000) / 10}%`); });
+    const a = await ask('👉 價格是對的要照樣上架，輸入 y 再按 Enter；直接按 Enter＝這幾件先不上架（到收購後台改好售價再上）：');
+    if (!/^y/i.test(String(a || '').trim())) todo = todo.filter((r) => !lowP.includes(r));
+    if (!todo.length) { console.log('\n沒有要上架的商品。'); return; }
+  }
   await askMissingBsmi(todo);   // 相機缺 BSMI：先問老闆；不填的這次不上蝦皮
 
   const ctx = await launchBrowser({
