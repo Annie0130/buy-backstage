@@ -2095,15 +2095,24 @@ function showCustomerHistory(phone, name){
 function sheetWarranty(w, extra) {
   if (String(w||'').startsWith('在保') && !/\d{4}/.test(w) && extra) { const m2 = String(extra).match(/保固\s*[：:]\s*在保[^\d]*(\d{4}\s*[-\/年.]\s*\d{1,2})/); if (m2) w = '在保（至' + m2[1] + '）'; }
   w = String(w || ''); if (!w.startsWith('在保')) return '';
-  const m = w.match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})/);
-  return m ? `保固至${m[1]}/${Number(m[2])}` : '在保';
+  const d = warrantyDateText(w);
+  return d ? `保固至${d}` : '在保';
+}
+// 保固日期統一寫成 2028/8/9：接受 2028-08-09、2028/8、28/8/9（兩位數年份當 20xx）、民國 117/8/9
+function warrantyDateText(w) {
+  const m = String(w || '').match(/(\d{2,4})\s*[-\/年.]\s*(\d{1,2})(?:\s*[-\/月.]\s*(\d{1,2}))?/);
+  if (!m) return '';
+  let y = Number(m[1]);
+  if (y < 100) y += 2000; else if (y < 1000) y += 1911;
+  const mo = Number(m[2]); if (!(mo >= 1 && mo <= 12)) return '';
+  return `${y}/${mo}` + (m[3] ? `/${Number(m[3])}` : '');
 }
 // 店保印在標籤上（銀豹「快門數」那欄）：半年是預設不印，其他照印，例：店保1個月、店保7天、無保固
 function sheetShopWarranty(f) {
   if ((f['進貨管道'] || '') === '寄賣') return '無保固';
   const w = String(f['店保'] || '').trim();
   if (!w || /半年|180/.test(w)) return '';
-  if (/^(無|不)保固|^無$/.test(w)) return '無保固';
+  if (/^(無|不)保固|^無$|無店保|不保固|無保固/.test(w)) return '無保固';
   return '店保' + w.replace(/保固$/, '').replace(/^七天$/, '7天');
 }
 function sheetShutter(v) {
@@ -2221,11 +2230,11 @@ function showListing(id){
   // 原廠在保 → 寫原廠保固；不然看「店保」（空白＝半年）
   const shopW = f['店保'] || '';
   // 店保：空白＝半年；1個月、2週等自己打的照寫；原廠在保時兩個都寫（以前只寫原廠，店保會不見）
-  const shopStr = /^(無|不)保固|^無$/.test(shopW) ? ''
+  const shopStr = /^(無|不)保固|^無$|無店保|不保固|無保固/.test(shopW) ? ''
     : !shopW.trim() || /半年|180/.test(shopW) ? '商品售出半年保固'
     : /^(7|七)天/.test(shopW) ? '商品售出 7 天保固'
     : `商品售出${shopW.trim().replace(/保固$/, '')}保固`;
-  const mfgStr = warranty && warranty.startsWith('在保') ? `原廠保固${warranty.replace('在保','').trim()}` : '';
+  const mfgStr = warranty && warranty.startsWith('在保') ? (warrantyDateText(warranty) ? `原廠保固至${warrantyDateText(warranty)}` : '原廠保固中') : '';
   const warrantyStr = mfgStr && shopStr ? `${mfgStr}＋${shopStr}` : mfgStr || shopStr || '本商品無店家保固';
 
   // 配件說明
@@ -2774,7 +2783,7 @@ function renderCardForm() {
       input = `<select onchange="cardData['${f.id}']=this.value;${rerender}renderCardPreview()" style="${baseS}cursor:pointer">${opts}</select>`;
       // 原廠保固選「在保」：下面出現日期，存成「在保（至2027-03-31）」
       if (f.id === 'mfgw' && String(val).startsWith('在保')) {
-        const dm = (cardData.mfgwRaw || '').match(/(\d{4}-\d{2}-\d{2})/);
+        const dt = warrantyDateText(cardData.mfgwRaw || '').split('/'), dm = dt.length === 3 ? [0, `${dt[0]}-${dt[1].padStart(2, '0')}-${dt[2].padStart(2, '0')}`] : null;
         input += `<input type="date" value="${dm ? dm[1] : ''}" onchange="cardData.mfgwRaw=this.value?'在保（至'+this.value+'）':'在保';renderCardPreview()" style="${baseS}margin-top:6px" title="原廠保固到期日">
           <div style="font-size:10px;color:#8a96a5;margin-top:2px">↑ 原廠保固到期日</div>`;
       }
@@ -2963,8 +2972,8 @@ function cardWarrantyHTML(d) {
   if (!d.mfgw || !d.mfgw.startsWith('在保')) {
     return `<span style="color:#aaa">${d.mfgw || '—'}</span>`;
   }
-  const m = (d.mfgwRaw || '').match(/(\d{4})-(\d{2})-(\d{2})/);
-  const text = m ? `在保 至 ${m[1].slice(2)}/${m[2]}/${m[3]}` : '在保';
+  const t = warrantyDateText(d.mfgwRaw || '');   // 2028/8/9、2027/10（28/8/9 這種兩位數年份也認得）
+  const text = t ? `在保 至 ${t.slice(2)}` : '在保';
   return `<span style="color:#1565c0;font-weight:700">${text}</span>`;
 }
 

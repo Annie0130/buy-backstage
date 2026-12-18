@@ -450,12 +450,13 @@ function buildListingText(f) {
   // 原廠在保 → 寫原廠保固；不然看「店保」（空白＝半年）
   const shopW = f['店保'] || '';
   // 店保文字：空白＝半年；寄賣、無保固＝不寫店保
-  const shopStr = /^(無|不)保固|^無$/.test(shopW) ? ''
+  const shopStr = /^(無|不)保固|^無$|無店保|不保固|無保固/.test(shopW) ? ''
     : !shopW.trim() || /半年|180/.test(shopW) ? '商品售出半年保固'
     : /^(7|七)天/.test(shopW) ? '商品售出 7 天保固'
     : `商品售出${shopW.trim().replace(/保固$/, '')}保固`;   // 自己輸入的（例：1個月保固 → 商品售出1個月保固）
   // 原廠在保：原廠保固和店保都寫（以前只寫原廠，店保會不見）
-  const mfgStr = warranty && warranty.startsWith('在保') ? `原廠保固${warranty.replace('在保', '').trim()}` : '';
+  const wd = (() => { const m = String(warranty).match(/(\d{2,4})\s*[-\/年.]\s*(\d{1,2})(?:\s*[-\/月.]\s*(\d{1,2}))?/); if (!m) return ''; let y = Number(m[1]); if (y < 100) y += 2000; else if (y < 1000) y += 1911; const mo = Number(m[2]); return mo >= 1 && mo <= 12 ? `${y}/${mo}` + (m[3] ? `/${Number(m[3])}` : '') : ''; })();
+  const mfgStr = warranty && warranty.startsWith('在保') ? (wd ? `原廠保固至${wd}` : '原廠保固中') : '';
   const warrantyStr = mfgStr && shopStr ? `${mfgStr}＋${shopStr}` : mfgStr || shopStr || '本商品無店家保固';
 
   // 不寫來源的情況：CCD／Y2K 相機、或收購時貨品來源選「不影響」；其他照寫公司貨／水貨
