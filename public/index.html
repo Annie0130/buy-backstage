@@ -1313,6 +1313,7 @@ function sheetCellsFor(r) {
   // 快門數欄位：在保日期｜配件｜快門｜功能備註（只帶在保日期；文字要短，會印在 tag 上）
   const shutterField = [
     sheetWarranty(warranty, (f['快門數'] || '') + '\n' + (f['功能備註'] || '')),
+    sheetShopWarranty(f),
     sheetLensAcc(f['配件清單'] || '', isLens && !/遮光罩/.test(f['功能備註'] || '')),   // 功能備註自己寫了無遮光罩就不再加
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
@@ -2096,6 +2097,14 @@ function sheetWarranty(w, extra) {
   w = String(w || ''); if (!w.startsWith('在保')) return '';
   const m = w.match(/(\d{4})\s*[-\/年.]\s*(\d{1,2})/);
   return m ? `保固至${m[1]}/${Number(m[2])}` : '在保';
+}
+// 店保印在標籤上（銀豹「快門數」那欄）：半年是預設不印，其他照印，例：店保1個月、店保7天、無保固
+function sheetShopWarranty(f) {
+  if ((f['進貨管道'] || '') === '寄賣') return '無保固';
+  const w = String(f['店保'] || '').trim();
+  if (!w || /半年|180/.test(w)) return '';
+  if (/^(無|不)保固|^無$/.test(w)) return '無保固';
+  return '店保' + w.replace(/保固$/, '').replace(/^七天$/, '7天');
 }
 function sheetShutter(v) {
   const raw = String(v || '').trim();
@@ -4444,8 +4453,8 @@ function parsePosNote(raw, name, today = new Date()) {
     if (until.length > 1) out.mfgwNote = until.map((u) => `${u.who}至${u.iso.replace(/-/g, '/')}`).join('、');
   }
   // 店保
-  const shop = [[/(不保固|無保固)/, '無保固'], [/(7天|七天)/, '7天保固'], [/(一個月|1個月)/, '1個月保固'], [/(2周|2週|兩週|兩周)/, '2週保固'], [/(2個月|兩個月)/, '2個月保固'], [/(3個月|三個月)/, '3個月保固']];
-  s = s.replace(/(售出|降售|店保)?(保固|保)?\s*(不保固|無保固|7天|七天|一個月|1個月|2周|2週|兩週|兩周|2個月|兩個月|3個月|三個月)\s*(保固)?/g, (m) => {
+  const shop = [[/(不保固|無保固)/, '無保固'], [/(7天|七天)/, '7天保固'], [/(一個月|1個月)/, '1個月保固'], [/(2周|2週|兩週|兩周)/, '2週保固'], [/(2個月|兩個月)/, '2個月保固'], [/(3個月|三個月)/, '3個月保固'], [/(1年|一年)/, '1年保固']];
+  s = s.replace(/(售出|降售|店保)?(保固|保)?\s*(不保固|無保固|7天|七天|一個月|1個月|2周|2週|兩週|兩周|2個月|兩個月|3個月|三個月|1年|一年)\s*(保固)?/g, (m) => {
     if (!/保/.test(m)) return m;
     for (const [re, v] of shop) if (re.test(m)) { out.shopw = v; break; }
     return '、';
