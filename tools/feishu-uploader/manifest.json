@@ -1,6 +1,6 @@
 {
- "version": "20261217-1250",
- "note": "上架前比對收購紀錄和銀豹售價，不一樣先問",
+ "version": "20261218-1946",
+ "note": "原廠在保時商品描述也寫店保；店保自己打的照寫",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "7b70b63760632f3af309c7b25aeec30f9f554931785f4e4c6a0b3bc9c580cf8b"
+   "sha256": "f8472f5a9ec585e058c1de2ba8158ebabb9533a876a2353c50b8514124b93e4f"
   },
   {
    "path": "使用說明.txt",

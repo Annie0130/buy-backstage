@@ -168,6 +168,10 @@ body{background:var(--gray-50);font-family:-apple-system,'PingFang TC','Noto San
       style="background:#1565c0;border:none;border-radius:var(--radius-sm);padding:7px 16px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;font-family:inherit">
       📥 匯入到商品 Sheet
     </button>
+    <button onclick="batchShopWarranty()"
+      style="background:#2d6a4f;border:none;border-radius:var(--radius-sm);padding:7px 16px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;font-family:inherit">
+      🛡️ 批次改店保
+    </button>
     <button onclick="markForListing(true)"
       style="background:#d9480f;border:none;border-radius:var(--radius-sm);padding:7px 16px;font-size:12px;font-weight:700;color:#fff;cursor:pointer;font-family:inherit">
       🛒 標記上架飛鼠
@@ -1241,6 +1245,33 @@ async function relistFields(recs, snOf, anyStatus = false) {
   }
   return out;
 }
+// 勾選的商品一次改「本店保固」（半年、1個月、7天…也可以自己打）
+async function batchShopWarranty() {
+  const ids = selectedIds();
+  if (!ids.length) { alert('請先勾選商品'); return; }
+  const opts = ['半年保固(180天)', '3個月保固', '2個月保固', '1個月保固', '2週保固', '7天保固', '無保固'];
+  const ans = prompt(`把勾選的 ${ids.length} 件改成哪一種店保？\n請打數字，或直接打文字（例：45天保固）：\n\n${opts.map((o, i) => `${i + 1}. ${o}`).join('\n')}`, '');
+  if (ans === null || !ans.trim()) return;
+  const n = parseInt(ans.trim(), 10);
+  const v = (String(n) === ans.trim() && opts[n - 1]) ? opts[n - 1] : ans.trim();
+  if (!confirm(`確定把 ${ids.length} 件的店保都改成「${v}」嗎？`)) return;
+  document.getElementById('export-count').textContent = '改店保中…';
+  let ok = 0, fail = 0;
+  for (const id of ids) {
+    try {
+      const res = await adminFetch(`?id=${id}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'店保': v}})});
+      if (res.status === 429) { await new Promise(x => setTimeout(x, 3000)); }
+      if (!res.ok) throw new Error(res.status);
+      const rec = allRecords.find(r => r.id === id); if (rec) rec.fields['店保'] = v;
+      ok++;
+    } catch (e) { fail++; }
+    await new Promise(x => setTimeout(x, 220));   // Airtable 一秒最多 5 次
+  }
+  filterRecords();
+  if (selectModeOn) toggleSelectMode(true);
+  const listed = allRecords.filter(r => ids.includes(r.id) && /已上架/.test(r.fields['飛鼠狀態'] || '') && !/已下架/.test(r.fields['飛鼠狀態'] || '')).length;
+  alert(`🛡️ 店保改成「${v}」：成功 ${ok} 件${fail ? `，失敗 ${fail} 件（再按一次會補）` : ''}${listed ? `\n\n其中 ${listed} 件已經上架，飛鼠上的商品描述不會自動跟著改，要改的話請到飛鼠手動改「保固狀態」那一行。卡片要重印才會是新的店保。` : ''}`);
+}
 async function markForListing(on){
   const checkedIds = selectedIds();
   if(!checkedIds.length){ alert('請先勾選商品'); return; }
@@ -2180,11 +2211,13 @@ function showListing(id){
   // 保固說明
   // 原廠在保 → 寫原廠保固；不然看「店保」（空白＝半年）
   const shopW = f['店保'] || '';
-  const warrantyStr = warranty && warranty.startsWith('在保')
-    ? `原廠保固${warranty.replace('在保','').trim()}`
-    : shopW.startsWith('7天') ? '商品售出 7 天保固'
-    : shopW.startsWith('無') ? '本商品無店家保固'
-    : '商品售出半年保固';
+  // 店保：空白＝半年；1個月、2週等自己打的照寫；原廠在保時兩個都寫（以前只寫原廠，店保會不見）
+  const shopStr = /^(無|不)保固|^無$/.test(shopW) ? ''
+    : !shopW.trim() || /半年|180/.test(shopW) ? '商品售出半年保固'
+    : /^(7|七)天/.test(shopW) ? '商品售出 7 天保固'
+    : `商品售出${shopW.trim().replace(/保固$/, '')}保固`;
+  const mfgStr = warranty && warranty.startsWith('在保') ? `原廠保固${warranty.replace('在保','').trim()}` : '';
+  const warrantyStr = mfgStr && shopStr ? `${mfgStr}＋${shopStr}` : mfgStr || shopStr || '本商品無店家保固';
 
   // 配件說明
   const accLabel = isLens ? '鏡頭' : '機身';
