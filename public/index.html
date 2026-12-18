@@ -1338,6 +1338,8 @@ function pricingRows() {
     if (!String(f['器材一'] || '').trim()) return false;
     const day = String(f['交易日期'] || (r.createdTime || '').slice(0, 10));
     const relistToday = relistDay(f) === today;
+    // 有打搜尋：不管收購日期、月份、送修或已入銀豹，名稱或序號有對到就列出來（找舊貨、送修回來的用）
+    if (q) return `${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q);
     // 重新上架日是今天的，即使收購日較早，也要出現在「當日收購」（不計入當日金額）
     if (!relistToday && day < PRICE_SINCE) return false;   // 以前的不列
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
