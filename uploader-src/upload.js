@@ -2122,10 +2122,27 @@ async function photosOrderMain() {
 }
 
 let PHOTO_ROWS_OVERRIDE = null;   // 重新上架時：照輸入的序號順序分照片
+// 「照片放這裡」裡的檔案（含一層子資料夾：一件商品一個資料夾，資料夾用序號或型號命名）；回傳相對路徑，例：62742/01.jpg
+function inboxEntries() {
+  if (!fs.existsSync(INBOX_DIR)) return [];
+  const out = [];
+  for (const f of fs.readdirSync(INBOX_DIR)) {
+    if (f.startsWith('.')) continue;
+    const full = path.join(INBOX_DIR, f);
+    let st; try { st = fs.statSync(full); } catch (e) { continue; }
+    if (st.isDirectory()) {
+      if (/^(已處理|舊照片)/.test(f)) continue;
+      for (const g of fs.readdirSync(full)) if (!g.startsWith('.') && fs.statSync(path.join(full, g)).isFile()) out.push(f + '/' + g);
+    } else out.push(f);
+  }
+  return out;
+}
+function inboxImageCount() { return inboxEntries().filter((f) => IMG_RE.test(f)).length; }
+
 async function photosMain() {
   fs.mkdirSync(INBOX_DIR, { recursive: true });
   const rows = PHOTO_ROWS_OVERRIDE || await photoOrderRows();
-  const all = fs.readdirSync(INBOX_DIR).filter((f) => !f.startsWith('.'));
+  const all = inboxEntries();
   const files = all.filter((f) => IMG_RE.test(f));
   const skipped = all.length - files.length;
   if (!files.length) { console.log(`收件匣是空的（${INBOX_DIR}），這次沒有新照片要分組`); return null; }
@@ -2194,22 +2211,42 @@ async function photosMain() {
   const bad = items.filter((it) => it.error);
 
   const blacks = items.filter((it) => it.black).length;
-  // ── 照檔名分組：檔名開頭是序號（例：08771_1.jpg、08771-2.jpg、08771 (3).jpg）就照檔名分，不用拍黑畫面 ──
+  // ── 照檔名分組（不用黑畫面）：檔名或資料夾名稱裡有序號或型號，就照名稱分 ──
+  //   例：62742_1.jpg、Sony A7CM2 62742 (2).jpg、IMG_62742.jpg、XT50-1.jpg、資料夾「62742」或「Sony A7CM2」裡的照片
   const snKey = (v) => String(v || '').trim().toUpperCase().replace(/^0+/, '');
-  const fileSn = (f) => f.replace(/\.[^.]+$/, '').split(/[_\-\s(（.#]+/)[0].trim();
+  const fileSn = (f) => f.split('/').pop().replace(/\.[^.]+$/, '').split(/[_\-\s(（.#]+/)[0].trim();
+  const alnum = (t) => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const rowIdx = new Map();
   rows.forEach((r, i) => { const k = snKey(r['條碼']); if (k && !rowIdx.has(k)) rowIdx.set(k, i); });
   const looksSn = (t) => /^[A-Za-z]?\d{4,}$/.test(t) && !/^20\d{6}$/.test(t);   // 像序號、又不是日期（手機檔名 20261205_…）
+  const isDateish = (t) => /^20\d{6}$/.test(t) || /^\d{6}$/.test(t) && /^(0\d|1\d|2[0-3])[0-5]\d[0-5]\d$/.test(t);   // 20261205、123456（時分秒）
+  // 型號：「器材一」+ 前面那段，去掉空白和符號；也試拿掉品牌的版本（XT50、A7CM2）。同型號有兩件以上的不能用型號分（要用序號）
+  const BRANDS = /^(SONY|CANON|NIKON|FUJIFILM|FUJINON|FUJI|PANASONIC|LUMIX|OLYMPUS|OM|LEICA|RICOH|PENTAX|SIGMA|TAMRON|TOKINA|DJI|HASSELBLAD|SAMSUNG|VILTROX|TTARTISAN|7ARTISANS|LAOWA|INSTA360|GOPRO)/;
+  const modelKeys = rows.map((r) => { const m = alnum(String(r['商品名稱'] || '').split('+')[0]); const nb = m.replace(BRANDS, ''); return [...new Set([m, nb])].filter((x) => x.length >= 3 && /\d/.test(x) || x.length >= 5); });
+  const keyCount = new Map(); modelKeys.forEach((ks) => ks.forEach((k) => keyCount.set(k, (keyCount.get(k) || 0) + 1)));
+  const matchRow = (rel) => {
+    const nameAll = rel.replace(/\.[^.]+$/, '');
+    const tokens = nameAll.split(/[^A-Za-z0-9]+/).filter(Boolean);
+    for (const t of tokens) { const k = snKey(t); if (k.length >= 3 && !isDateish(t) && rowIdx.has(k)) return rowIdx.get(k); }   // 序號（任何位置）
+    const flat = alnum(nameAll);
+    for (const [k, i] of rowIdx) if (k.length >= 5 && flat.includes(k)) return i;   // 序號黏在別的字中間
+    let best = -1, bestLen = 0;
+    modelKeys.forEach((ks, i) => ks.forEach((k) => { if (keyCount.get(k) === 1 && flat.includes(k) && k.length > bestLen) { best = i; bestLen = k.length; } }));
+    return best >= 0 ? best : undefined;
+  };
   let byFileName = false;
   for (const it of ok) {
-    const t = fileSn(it.file), k = snKey(t);
-    if (k && rowIdx.has(k)) { it.row = rowIdx.get(k); byFileName = true; continue; }
-    if (looksSn(t)) {   // 清單裡沒有這個序號（例如 POS 庫存讀不到）：照樣分一組，資料夾用這個序號
-      rows.push({ '商品名稱': `序號 ${t}（拍照清單裡沒有）`, '條碼': t, _byName: true });
-      rowIdx.set(k, rows.length - 1); it.row = rows.length - 1; byFileName = true;
+    const i = matchRow(it.file);
+    if (i !== undefined) { it.row = i; byFileName = true; continue; }
+    const t = fileSn(it.file), folder = it.file.includes('/') ? it.file.split('/')[0].trim() : '';
+    const cand = looksSn(t) ? t : looksSn(folder) ? folder : '';
+    if (cand) {   // 清單裡沒有這個序號（例如 POS 庫存讀不到）：照樣分一組，資料夾用這個序號
+      const k = snKey(cand);
+      if (!rowIdx.has(k)) { rows.push({ '商品名稱': `序號 ${cand}（拍照清單裡沒有）`, '條碼': cand, _byName: true }); rowIdx.set(k, rows.length - 1); modelKeys.push([]); }
+      it.row = rowIdx.get(k); byFileName = true;
     }
   }
-  if (byFileName) console.log('（檔名開頭是序號：照檔名分組，不用黑畫面）');
+  if (byFileName) console.log('（檔名或資料夾名稱有序號／型號：照名稱分組，不用黑畫面）');
   // 沒有黑畫面、檔名也沒有序號：控制台裡可以手動分（照片全部先放「未分組」，選起來放到對的商品）
   let manualMode = false;
   if (!byFileName && !blacks && rows.length > 1) {
@@ -2262,6 +2299,7 @@ async function photosMain() {
     rows: Array.from({ length: nG }, (_, i) => rows[i] ? { name: rows[i]['商品名稱'], sn: rows[i]['條碼'], expect: expectedPhotos(rows[i]) } : null),
     groups: Array.from({ length: nG }, (_, i) => (groups[i] || []).map((it) => it.file)),
     trash: trashItems.map((it) => it.file),
+    keep: [],   // ⏭️ 留到下次：這次不上傳，照片留在「照片放這裡」
     thumbs: Object.fromEntries(items.filter((it) => !it.error).map((it) => [it.file, it.thumb])),
     info: Object.fromEntries(items.filter((it) => !it.error).map((it) => [it.file, `亮度 ${Math.round(it.mean)}`])),
   };
@@ -2279,8 +2317,8 @@ const M = ${JSON.stringify(model).replace(/</g, '\\u003c')};
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SEL = new Set();
 let DRAG = null;
-const listOf = (to) => (to === 'trash' ? M.trash : M.groups[+to]);
-function locate(f){ for (let i=0;i<M.groups.length;i++){ const k=M.groups[i].indexOf(f); if(k>=0) return [String(i),k]; } const k=M.trash.indexOf(f); return k>=0?['trash',k]:[null,-1]; }
+const listOf = (to) => (to === 'trash' ? M.trash : to === 'keep' ? M.keep : M.groups[+to]);
+function locate(f){ for (let i=0;i<M.groups.length;i++){ const k=M.groups[i].indexOf(f); if(k>=0) return [String(i),k]; } const k=M.trash.indexOf(f); if(k>=0) return ['trash',k]; const q=M.keep.indexOf(f); return q>=0?['keep',q]:[null,-1]; }
 function take(f){ const r=locate(f); if(r[0]!==null) listOf(r[0]).splice(r[1],1); }
 function moveMany(files, to, before){ files=files.filter((f)=>f!==before); files.forEach(take); const L=listOf(to); let at = before ? L.indexOf(before) : -1; if (at<0) at=L.length; L.splice(at,0,...files); render(); }
 function move(f, to){ moveMany([f], to); }
@@ -2304,14 +2342,14 @@ function figClick(ev, el){ if (ev.target.closest('button,select')) return; toggl
 function selectGroup(g){ const L=listOf(g); const all=L.length&&L.every((f)=>SEL.has(f)); L.forEach((f)=>{ if(all) SEL.delete(f); else SEL.add(f); }); render(); }
 function applySel(to){ if(!SEL.size||to==='') return; moveMany([...SEL], to); SEL.clear(); render(); }
 function dropOn(to, before){ if(!DRAG) return; const fs=SEL.has(DRAG)?[...SEL]:[DRAG]; moveMany(fs, to, before); SEL.clear(); DRAG=null; render(); }
-function opts(cur, head){ return (head?'<option value="">'+head+'</option>':'') + M.groups.map((_,i)=>'<option value="'+i+'" '+(cur===String(i)?'selected':'')+'>'+(head?'':'放到：')+(i+1)+'. '+esc(M.rows[i]?M.rows[i].name:'（沒有對應商品）')+'</option>').join('') + '<option value="trash" '+(cur==='trash'?'selected':'')+'>🗑 不要（黑畫面／多拍）</option>'; }
+function opts(cur, head){ return (head?'<option value="">'+head+'</option>':'') + M.groups.map((_,i)=>'<option value="'+i+'" '+(cur===String(i)?'selected':'')+'>'+(head?'':'放到：')+(i+1)+'. '+esc(M.rows[i]?M.rows[i].name:'（沒有對應商品）')+'</option>').join('') + '<option value="keep" '+(cur==='keep'?'selected':'')+'>⏭️ 留到下次上傳</option>' + '<option value="trash" '+(cur==='trash'?'selected':'')+'>🗑 不要（黑畫面／多拍）</option>'; }
 function fig(f, k, g){
-  const sel=SEL.has(f), main=k===0&&g!=='trash';
+  const sel=SEL.has(f), main=k===0&&g!=='trash'&&g!=='keep';
   return '<figure draggable="true" data-f="'+esc(f)+'" data-g="'+g+'" class="'+(main?'main ':'')+(sel?'sel':'')+'" onclick="figClick(event,this)" ondragstart="DRAG=this.dataset.f" ondragover="event.preventDefault()" ondrop="event.preventDefault();event.stopPropagation();dropOn(this.dataset.g,this.dataset.f)" style="position:relative">'
     + '<span class="ck'+(sel?' on':'')+'">'+(sel?'✓':'')+'</span>'
     + '<button class="zoom" data-f="'+esc(f)+'" onclick="zoom(this.dataset.f)" title="放大看">🔍</button>'
     + '<img src="'+M.thumbs[f]+'" title="點一下選取／取消；按住 Shift 可以連續選；按右上角 🔍 放大看">'
-    + '<figcaption>'+(sel?'☑️ ':'')+(g!=='trash'?'第 '+(k+1)+' 張'+(main?'（主圖）':'')+'　':'')+esc(f)+'　'+esc(M.info[f]||'')+'</figcaption>'
+    + '<figcaption>'+(sel?'☑️ ':'')+(g!=='trash'&&g!=='keep'?'第 '+(k+1)+' 張'+(main?'（主圖）':'')+'　':'')+esc(f)+'　'+esc(M.info[f]||'')+'</figcaption>'
     + '<div class="ctl"><button data-f="'+esc(f)+'" onclick="nudge(this.dataset.f,-1)" title="往前一張">◀</button><button data-f="'+esc(f)+'" onclick="nudge(this.dataset.f,1)" title="往後一張">▶</button>'
     + '<select data-f="'+esc(f)+'" onchange="move(this.dataset.f,this.value)">'+opts(String(g))+'</select></div></figure>';
 }
@@ -2320,10 +2358,11 @@ function render(){
   M.groups.forEach((g,i)=>{ const r=M.rows[i]; const a=r?r.expect[0]:0, b=r?r.expect[1]:0; const odd=r&&(g.length<a||g.length>b);
     h+='<section><h2>'+(i+1)+'. '+(r?esc(r.name)+'　<small>序號 '+esc(r.sn)+'</small>':'<span class="bad">（沒有對應的商品，這組不會使用）</span>')+'　<small class="'+(odd?'bad':'')+'">'+g.length+' 張'+(odd?'（應該'+(b>=99?'至少 '+a:(a===b?'是 '+a:'是 '+a+'～'+b))+' 張）':'')+'</small> <button onclick="selectGroup(\\''+i+'\\')">全選這組</button></h2>'
       +'<div class="g" data-g="'+i+'" ondragover="event.preventDefault()" ondrop="event.preventDefault();dropOn(this.dataset.g)">'+(g.length?g.map((f,k)=>fig(f,k,String(i))).join(''):'<span class="bad">（沒有照片，可以把照片拖到這裡）</span>')+'</div></section>'; });
-  h+='<section class="trash"><h2>🗑 不使用（黑畫面、多拍的）<small>'+M.trash.length+' 張</small> <button onclick="selectGroup(\\'trash\\')">全選這組</button></h2><div class="g" data-g="trash" ondragover="event.preventDefault()" ondrop="event.preventDefault();dropOn(this.dataset.g)">'+M.trash.map((f,k)=>fig(f,k,'trash')).join('')+'</div></section>';
+  h+='<section class="trash" style="border-color:#74c0fc;background:#e7f5ff"><h2>⏭️ 留到下次上傳 <small>'+M.keep.length+' 張（這次不上傳，照片會留在「照片放這裡」，下次一起分組）</small> <button onclick="selectGroup(\\'keep\\')">全選這組</button></h2><div class="g" data-g="keep" ondragover="event.preventDefault()" ondrop="event.preventDefault();dropOn(this.dataset.g)">'+(M.keep.length?M.keep.map((f,k)=>fig(f,k,'keep')).join(''):'<span style="color:#888">（把這次不想上傳的照片拖到這裡，或選起來放到「⏭️ 留到下次上傳」）</span>')+'</div></section>';
+  h+='<section class="trash"><h2>🗑 不使用／刪除（黑畫面、多拍的，會移到「已處理」）<small>'+M.trash.length+' 張</small> <button onclick="selectGroup(\\'trash\\')">全選這組</button></h2><div class="g" data-g="trash" ondragover="event.preventDefault()" ondrop="event.preventDefault();dropOn(this.dataset.g)">'+M.trash.map((f,k)=>fig(f,k,'trash')).join('')+'</div></section>';
   document.getElementById('root').innerHTML=h;
 }
-window.getGrouping = () => ({ groups: M.groups });
+window.getGrouping = () => ({ groups: M.groups, keep: M.keep });
 render();
 </script>`;
   const preview = path.join(__dirname, '照片分組預覽.html');
@@ -2340,6 +2379,7 @@ render();
 
   // 在控制台手動調整過分組：照調整後的結果
   const editFile = path.join(__dirname, '照片分組修改.json');
+  const KEEP_FILES = new Set();
   if (fs.existsSync(editFile)) {
     try {
       const ed = JSON.parse(fs.readFileSync(editFile, 'utf8'));
@@ -2347,6 +2387,8 @@ render();
         const byFile = Object.fromEntries(items.map((it) => [it.file, it]));
         groups.length = 0;
         ed.groups.forEach((g) => groups.push((g || []).map((f) => byFile[f]).filter((it) => it && !it.error)));
+        (Array.isArray(ed.keep) ? ed.keep : []).forEach((f) => KEEP_FILES.add(f));
+        if (KEEP_FILES.size) console.log(`   ⏭️ ${KEEP_FILES.size} 張留到下次上傳（留在「照片放這裡」）`);
         console.log('   🖐️ 照你在預覽頁調整後的分組：' + groups.map((g, i) => `${i + 1}組 ${g.length} 張`).join('、'));
       }
     } catch (e) { console.log('   ⚠️ 讀不到調整後的分組，照原本的分組'); }
@@ -2365,7 +2407,8 @@ render();
     g.forEach((it, k) => fs.writeFileSync(path.join(dir, `${String(k + 1).padStart(2, '0')}.jpg`), Buffer.from(it.full.split(',')[1], 'base64')));
     console.log(`   📁 ${r['商品名稱']} → 商品照片\\${safeName(r['條碼'])}（${g.length} 張）`);
   });
-  for (const it of items) fs.renameSync(it.src, path.join(backup, it.file)); // 原始照片移到已處理（不會刪掉）
+  for (const it of items) if (!KEEP_FILES.has(it.file)) fs.renameSync(it.src, path.join(backup, it.file.replace(/[\\/]/g, '_'))); // 原始照片移到已處理（不會刪掉；子資料夾的檔名前面加資料夾名稱）
+  for (const d of new Set(items.map((it) => it.file.includes('/') ? it.file.split('/')[0] : '').filter(Boolean))) { try { const dp = path.join(INBOX_DIR, d); if (!fs.readdirSync(dp).length) fs.rmdirSync(dp); } catch (e) {} }
   console.log(`\n完成！原始照片已移到 ${backup}`);
   LAST_REFILL = rows.filter((r) => r._refill).map((r) => r['條碼']);
   if (rows.some((r) => r._refill) && fs.existsSync(REFILL_FILE)) {
@@ -2693,7 +2736,7 @@ async function redoMain(serials) {
   let todo = rows.filter((r) => !r._missing);
   // 還沒有分好照片、但「照片放這裡」有新照片：照輸入的序號順序分給這幾件（每件之間一樣用全黑照片隔開）
   const needPhoto = todo.filter((r) => !productPhotos(r['條碼']).length);
-  const inboxCount = fs.existsSync(INBOX_DIR) ? fs.readdirSync(INBOX_DIR).filter((f) => IMG_RE.test(f)).length : 0;
+  const inboxCount = inboxImageCount();
   if (needPhoto.length && inboxCount) {
     console.log(`\n📷「照片放這裡」有 ${inboxCount} 張照片，照輸入的順序分給：${needPhoto.map((r) => r['商品名稱']).join('、')}`);
     PHOTO_ROWS_OVERRIDE = needPhoto;
@@ -2844,7 +2887,7 @@ async function statusMain() {
   }));
   out.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   await flushAirtable();
-  console.log('__STATUS__' + JSON.stringify({ writeOff: AT_WRITE_OFF, items: out, refill, inbox: fs.existsSync(INBOX_DIR) ? fs.readdirSync(INBOX_DIR).filter((x) => IMG_RE.test(x)).length : 0 }));
+  console.log('__STATUS__' + JSON.stringify({ writeOff: AT_WRITE_OFF, items: out, refill, inbox: inboxImageCount() }));
 }
 // 控制台用：蝦皮已經手動改好 → 記成完成（node upload.js markshopee 序號…）
 async function markShopeeMain() {

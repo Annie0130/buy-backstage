@@ -1,6 +1,6 @@
 {
- "version": "20261218-1954",
- "note": "原廠保固日期：28/8/9 這種寫法也認得",
+ "version": "20261219-2048",
+ "note": "照片可用檔名／資料夾分組；清空照片放這裡；留到下次上傳",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -20,12 +20,12 @@
   {
    "path": "panel.html",
    "url": "f03.html.txt",
-   "sha256": "6b291b504959335d3fc8494b110e304fbda6a077c1f8c55d5b1ca78cf1f3095a"
+   "sha256": "ce85db7830972c9e6b246167a6233c8930cc9b03954925295365e2c19bbbfc12"
   },
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "efe18e88353a2320c73c3f41f0380a8d5a512824ade79417e24349f5179a80ef"
+   "sha256": "4eb1cf01c5f6d891c6b6d50681b0e238ca2040045e810f6336dbd300156faa42"
   },
   {
    "path": "shopee-minqty.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "9e1f6d400bb2040f9685ced3582176ac0c399a16f6d8f12444c7559a6c55aee6"
+   "sha256": "ba958bb71285c5a39518057c983dd8688192c881b8ce94d0ae3d4b3655e17bda"
   },
   {
    "path": "使用說明.txt",

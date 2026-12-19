@@ -92,10 +92,14 @@ button.big2{padding:16px 22px;font-size:18px;border-radius:12px;flex:1}
     <section class="card">
       <h2>🚀 一鍵上架 <small>照順序按就好</small></h2>
       <div class="steps">
-        <button class="big" onclick="run('order')"><span class="stepnum">步驟 1</span>📷 看拍照順序<span>每件拍完蓋鏡頭蓋拍 1 張全黑</span></button>
+        <button class="big" onclick="run('order')"><span class="stepnum">步驟 1</span>📷 看拍照順序<span>每件拍完拍 1 張全黑，或檔名寫序號</span></button>
         <button class="big" onclick="openFolder('inbox')"><span class="stepnum">步驟 2</span>📥 打開「照片放這裡」<span id="inboxInfo">照片全部放進來</span></button>
         <button class="big primary" onclick="run('all')"><span class="stepnum">步驟 3</span>🚀 一鍵上架<span>分組 → 飛鼠上架 → 補照片</span></button>
         <button class="big" onclick="run('check')" style="border-color:#f5a35b;background:#fff7ef"><span class="stepnum" style="color:#d9480f">步驟 4（等 5～10 分鐘）</span>🦐 蝦皮補資料<span>確認蝦皮都出現後再按：補資料＋檢查價格</span></button>
+      </div>
+      <div class="why" style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button onclick="clearInbox()" style="border-color:#e03131;color:#e03131">🗑️ 清空「照片放這裡」</button>
+        <span>不用的照片一次清掉（不會真的刪，會移到「商品照片\已處理」）。<br>📛 照片可以不拍黑畫面：檔名或資料夾名稱寫<b>序號</b>（例：62742_1.jpg、資料夾「62742」），也可以寫型號（例：XT50-1.jpg）；同型號有兩件以上的要寫序號。分組預覽時，這次不想上傳的照片可以放到「⏭️ 留到下次上傳」。</span>
       </div>
     </section>
 
@@ -229,6 +233,13 @@ function redoRun(){
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2500); }
+async function clearInbox() {
+  if (!confirm('要清空「照片放這裡」嗎？\n照片不會真的刪掉，會移到「商品照片\\已處理\\刪除_時間」，要救回來還找得到。')) return;
+  const r = await post('/api/inbox-clear');
+  if (!r.ok) { alert(r.msg || '清不掉'); return; }
+  toast(r.n ? `已清空，${r.n} 個檔案移到「已處理」` : '「照片放這裡」本來就是空的');
+  $('inboxInfo').textContent = '資料夾是空的，SD 卡照片全部放進來';
+}
 async function post(url, data) { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) }); return r.json(); }
 
 // ---------- 執行 ----------

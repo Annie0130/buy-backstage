@@ -168,7 +168,8 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       if (!Array.isArray(b.groups)) return json(res, { ok: false });
       const groups = b.groups.map((g) => (Array.isArray(g) ? g.filter((f) => typeof f === 'string' && f.length < 200) : []));
-      fs.writeFileSync(path.join(DIR, '照片分組修改.json'), JSON.stringify({ groups }), 'utf8');
+      const keep = Array.isArray(b.keep) ? b.keep.filter((f) => typeof f === 'string' && f.length < 200) : [];
+      fs.writeFileSync(path.join(DIR, '照片分組修改.json'), JSON.stringify({ groups, keep }), 'utf8');
       return json(res, { ok: true });
     }
     if (url.pathname === '/api/ncc' && req.method === 'POST') {
@@ -191,6 +192,19 @@ const server = http.createServer(async (req, res) => {
       if (!hit) out.push([model, ncc, bsmi, '在控制台補的'].join(','));
       fs.writeFileSync(f, '\uFEFF' + out.join('\r\n') + '\r\n', 'utf8');
       return json(res, { ok: true });
+    }
+    if (url.pathname === '/api/inbox-clear' && req.method === 'POST') {
+      // 清空「照片放這裡」：不是真的刪掉，移到 商品照片\已處理\刪除_時間（要救回來還找得到）
+      if (job) return json(res, { ok: false, msg: '程式還在跑，等它跑完再清' });
+      if (!fs.existsSync(INBOX)) return json(res, { ok: true, n: 0 });
+      const names = fs.readdirSync(INBOX).filter((f) => !f.startsWith('.'));
+      if (!names.length) return json(res, { ok: true, n: 0 });
+      const stamp = new Date(Date.now() + 8 * 3600e3).toISOString().replace(/[-:T]/g, '').slice(0, 12);
+      const dest = path.join(DIR, '商品照片', '已處理', '刪除_' + stamp);
+      fs.mkdirSync(dest, { recursive: true });
+      let n = 0;
+      for (const f of names) { try { fs.renameSync(path.join(INBOX, f), path.join(dest, f)); n++; } catch (e) {} }
+      return json(res, { ok: true, n, dest });
     }
     if (url.pathname === '/api/open' && req.method === 'POST') {
       // 打開資料夾（只限這幾個）
