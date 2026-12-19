@@ -2219,17 +2219,29 @@ async function photosMain() {
   const rowIdx = new Map();
   rows.forEach((r, i) => { const k = snKey(r['條碼']); if (k && !rowIdx.has(k)) rowIdx.set(k, i); });
   const looksSn = (t) => /^[A-Za-z]?\d{4,}$/.test(t) && !/^20\d{6}$/.test(t);   // 像序號、又不是日期（手機檔名 20261205_…）
-  const isDateish = (t) => /^20\d{6}$/.test(t) || /^\d{6}$/.test(t) && /^(0\d|1\d|2[0-3])[0-5]\d[0-5]\d$/.test(t);   // 20261205、123456（時分秒）
+  // 日期、時間：20261205；手機檔名 IMG_20261205_123456 的 123456（只有同一個檔名裡有日期時才當成時間，不然 012345 這種序號會被誤認）
+  let CUR_HAS_DATE = false;
+  const isDateish = (t) => /^20\d{6}$/.test(t) || CUR_HAS_DATE && /^\d{6}$/.test(t) && /^(0\d|1\d|2[0-3])[0-5]\d[0-5]\d$/.test(t);
   // 型號：「器材一」+ 前面那段，去掉空白和符號；也試拿掉品牌的版本（XT50、A7CM2）。同型號有兩件以上的不能用型號分（要用序號）
   const BRANDS = /^(SONY|CANON|NIKON|FUJIFILM|FUJINON|FUJI|PANASONIC|LUMIX|OLYMPUS|OM|LEICA|RICOH|PENTAX|SIGMA|TAMRON|TOKINA|DJI|HASSELBLAD|SAMSUNG|VILTROX|TTARTISAN|7ARTISANS|LAOWA|INSTA360|GOPRO)/;
   const modelKeys = rows.map((r) => { const m = alnum(String(r['商品名稱'] || '').split('+')[0]); const nb = m.replace(BRANDS, ''); return [...new Set([m, nb])].filter((x) => x.length >= 3 && /\d/.test(x) || x.length >= 5); });
   const keyCount = new Map(); modelKeys.forEach((ks) => ks.forEach((k) => keyCount.set(k, (keyCount.get(k) || 0) + 1)));
+  // 檔名裡像序號、但清單裡沒有的號碼（手機、相機自己取的 IMG_1234、DSC01234、P1010001 不算）
+  const CAM_NAME = /^(IMG|DSCF?|DSC|PXL|MVIMG|VID|MOV|PANO|SAM|LINE|[PR]\d{7}$)/i;
+  const unknownSn = (rel) => {
+    const base = rel.split('/').pop().replace(/\.[^.]+$/, ''), folder = rel.includes('/') ? rel.split('/')[0] : '';
+    const toks = [...folder.split(/[^A-Za-z0-9]+/), ...base.split(/[^A-Za-z0-9]+/)].filter(Boolean);
+    if (CAM_NAME.test(toks[toks.length - 1] === base ? base : (base.split(/[^A-Za-z0-9]+/)[0] || ''))) return '';
+    return toks.find((t) => /^[A-Za-z]?\d{5,}$/.test(t) && !isDateish(t) && !rowIdx.has(snKey(t))) || '';
+  };
   const matchRow = (rel) => {
     const nameAll = rel.replace(/\.[^.]+$/, '');
+    CUR_HAS_DATE = /(^|[^0-9])20\d{6}([^0-9]|$)/.test(nameAll);
     const tokens = nameAll.split(/[^A-Za-z0-9]+/).filter(Boolean);
     for (const t of tokens) { const k = snKey(t); if (k.length >= 3 && !isDateish(t) && rowIdx.has(k)) return rowIdx.get(k); }   // 序號（任何位置）
-    const flat = alnum(nameAll);
+    const flat = alnum(tokens.filter((t) => !isDateish(t)).join(' '));   // 日期、時間那段不算
     for (const [k, i] of rowIdx) if (k.length >= 5 && flat.includes(k)) return i;   // 序號黏在別的字中間
+    if (unknownSn(rel)) return undefined;   // 檔名有序號、但不是清單裡的：不要用型號猜（會猜成另一台同型號的）
     let best = -1, bestLen = 0;
     modelKeys.forEach((ks, i) => ks.forEach((k) => { if (keyCount.get(k) === 1 && flat.includes(k) && k.length > bestLen) { best = i; bestLen = k.length; } }));
     return best >= 0 ? best : undefined;
@@ -2239,7 +2251,8 @@ async function photosMain() {
     const i = matchRow(it.file);
     if (i !== undefined) { it.row = i; byFileName = true; continue; }
     const t = fileSn(it.file), folder = it.file.includes('/') ? it.file.split('/')[0].trim() : '';
-    const cand = looksSn(t) ? t : looksSn(folder) ? folder : '';
+    const camFile = CAM_NAME.test(t);   // P1010001、DSC01234 這種是相機自己取的檔名，不是序號
+    const cand = looksSn(t) && !camFile ? t : looksSn(folder) && !CAM_NAME.test(folder) ? folder : unknownSn(it.file);
     if (cand) {   // 清單裡沒有這個序號（例如 POS 庫存讀不到）：照樣分一組，資料夾用這個序號
       const k = snKey(cand);
       if (!rowIdx.has(k)) { rows.push({ '商品名稱': `序號 ${cand}（拍照清單裡沒有）`, '條碼': cand, _byName: true }); rowIdx.set(k, rows.length - 1); modelKeys.push([]); }
@@ -2270,8 +2283,8 @@ async function photosMain() {
     rows.forEach(() => groups.push([]));
     trashItems = ok.slice();   // 全部先放「未分組／不要」
   } else if (byFileName) {
-    rows.forEach((_, i) => groups.push(ok.filter((it) => it.row === i)));
-    trashItems = ok.filter((it) => it.row === undefined);   // 檔名對不到序號的：先放「不要」，可以在預覽頁拖回去
+    rows.forEach((_, i) => groups.push(ok.filter((it) => it.row === i && !it.black)));   // 黑畫面就算檔名有序號也不用
+    trashItems = ok.filter((it) => it.row === undefined || it.black);   // 檔名對不到序號的：先放「不要」，可以在預覽頁拖回去
   } else {
     let cur = [];
     for (const it of items) {
@@ -2287,7 +2300,8 @@ async function photosMain() {
   // 預覽頁
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const warns = [];
-  if (byFileName && trashItems.length) warns.push(`⚠️ 有 ${trashItems.length} 張檔名對不到序號（${trashItems.slice(0, 5).map((it) => esc(it.file)).join('、')}${trashItems.length > 5 ? '…' : ''}），先放在「不要」，要用的請拉回對的商品。`);
+  const noMatch = trashItems.filter((it) => !it.black);   // 黑畫面本來就不用，不算對不到
+  if (byFileName && noMatch.length) warns.push(`⚠️ 有 ${noMatch.length} 張檔名對不到序號（${noMatch.slice(0, 5).map((it) => esc(it.file)).join('、')}${noMatch.length > 5 ? '…' : ''}），先放在「不要」，要用的請拉回對的商品。`);
   if (byFileName && rows.some((r) => r._byName)) warns.push(`ℹ️ ${rows.filter((r) => r._byName).map((r) => esc(r['條碼'])).join('、')} 不在拍照清單裡（沒標記上架，或 POS 庫存讀不到），照樣會放進 商品照片\\序號 資料夾。`);
   if (manualMode) warns.push(`🖐️ 沒有黑畫面、檔名也沒有序號，照片都先放在最下面「不要」那區。請照順序點選照片（按住 Shift 點第一張和最後一張可以一次選一段），上面選「放到：哪一件商品」。分好再按「✅ 分組正確」。沒分到的照片不會用到、也不會刪掉。`);
   if (!byFileName && !manualMode && groups.length !== rows.length) warns.push(`⚠️ 分出 ${groups.length} 組照片，但商品有 ${rows.length} 件，數量不一樣！可能漏拍或多拍了黑畫面，請檢查。`);
