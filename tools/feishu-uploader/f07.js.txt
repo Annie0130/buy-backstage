@@ -2909,9 +2909,13 @@ async function markShopeeMain() {
   const rows = await readAirtable().catch(() => []);
   for (const sn of serials) {
     const r = rows.find((x) => x['條碼'] === sn) || {};
+    if (r._id) setFeishuStatus(sn, '飛鼠已上架＋蝦皮已補', r._id);   // 有紀錄 id 就直接寫，不用再用序號找
     shopeeLog(r['商品名稱'] || '', sn, '成功（手動確認）', '在控制台按「已手動補好」');
     console.log(`✅ ${r['商品名稱'] || ''} 序號 ${sn}：蝦皮記成已補好`);
   }
+  await flushAirtable();   // 要等收購後台寫完才結束，不然狀態不會變
+  if (AT_WRITE_OFF) console.log('⚠️ 收購後台的狀態沒寫進去（Airtable 金鑰沒有寫入權限），控制台會一直顯示「蝦皮待確認」。');
+  else console.log('（收購後台已改成「蝦皮已補」，控制台重新整理後會移到「完成」）');
 }
 async function todoMain() {
   const rows = await readAirtable();

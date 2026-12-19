@@ -1,6 +1,6 @@
 {
- "version": "20261219-2051",
- "note": "照檔名分組：黑畫面一律不用；序號不在清單時不改用型號猜",
+ "version": "20261219-2143",
+ "note": "蝦皮已手動補好：等收購後台寫完才結束",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "fd4c6108b9bb41f40c6e94f8d760f73ac2e9303e5ffe6f82ffc01967df1efb6f"
+   "sha256": "40af1235b753957e28996dc7c83ec868a355e1be0a1dcea6509bd386f6f91c45"
   },
   {
    "path": "使用說明.txt",
