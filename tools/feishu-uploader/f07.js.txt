@@ -3758,6 +3758,18 @@ async function storefrontPriceOf(sn) {
   }
   return null;
 }
+// 官網頁面還在但標「下架」（飛鼠那件被下架或已賣掉）→ 改價沒意義
+async function storefrontIsStockOut(sn) {
+  for (const s of [...new Set([sn, String(sn).replace(/^0+(?=\d)/, '')])]) {
+    try {
+      const res = await fetch(`https://linscam.fslol.com/product/${encodeURIComponent(s)}/x?t=${Date.now()}`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      if (!res.ok) continue;
+      const html = await res.text();
+      if (html.includes(`【${s}】`)) return /class="stock-out"/.test(html);
+    } catch (e) {}
+  }
+  return false;
+}
 // 兩張表同序號：把「｜💲待改價…」拿掉（done），或在後面加「⚠️改價失敗：原因」（只加一次）
 async function repriceMarkBoth(serial, failReason) {
   const token = atToken(); if (!token || AT_WRITE_OFF) return;
@@ -3799,6 +3811,10 @@ async function repriceMain() {
   for (const x of todo) {
     const now = await storefrontPriceOf(x.sn);
     if (now === x.price) { console.log(`✅ ${x.name}（${x.sn}）官網已經是 ${x.price}，不用改`); await repriceMarkBoth(x.sn); }
+    else if (now == null && await storefrontIsStockOut(x.sn)) {
+      console.log(`⏸️ ${x.name}（${x.sn}）官網顯示「下架」，先不改價。若還要賣，請到飛鼠把它重新上架`);
+      await repriceMarkBoth(x.sn, '官網顯示下架（飛鼠這件被下架或已賣掉），請確認');
+    }
     else left.push({ ...x, now });
   }
   if (!left.length) return;
