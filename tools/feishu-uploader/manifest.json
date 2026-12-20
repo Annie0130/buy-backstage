@@ -1,6 +1,6 @@
 {
- "version": "20261220-1719",
- "note": "改價：官網顯示下架的商品不再白跑，直接提示",
+ "version": "20261220-1726",
+ "note": "蝦皮補資料：每一步都顯示進度，Chrome 卡住會提示",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "936354a892c1d8bc8e55d7f40047e7b02d825b06f0d13f8109530468f73a5dbb"
+   "sha256": "267c26305fa6ab5c909ca6f52dfd717ab4ffc9831f22488d979677480b9a173c"
   },
   {
    "path": "使用說明.txt",

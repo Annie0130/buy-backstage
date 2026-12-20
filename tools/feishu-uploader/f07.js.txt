@@ -3950,15 +3950,15 @@ async function shopeeMain() {
   targets.forEach((t, i) => console.log(`  ${i + 1}. ${t.name || ''} 序號 ${t.serial}${t.price ? `　售價 ${t.price}` : ''}`));
   console.log('');
 
-  const ctx = await launchBrowser({
-    headless: false,
-    channel: CONFIG.browserChannel,
-    viewport: null,
-    args: ['--start-maximized'],
-  });
+  console.log('🌐 正在打開 Chrome（蝦皮賣家中心），請看工作列有沒有多一個 Chrome 視窗…');
+  const ctx = await Promise.race([
+    launchBrowser({ headless: false, channel: CONFIG.browserChannel, viewport: null, args: ['--start-maximized'] }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('Chrome 開了 60 秒還沒開好。請把所有「受到自動測試軟體控制」的 Chrome 關掉，再按一次。')), 60000)),
+  ]);
   const page = ctx.pages()[0] || (await ctx.newPage());
   page.on('dialog', (d) => d.accept().catch(() => {}));
-  await page.goto(SHOPEE.listUrl).catch(() => {});
+  console.log('🌐 Chrome 已開，正在進入蝦皮「我的商品」…');
+  await page.goto(SHOPEE.listUrl, { timeout: 45000 }).catch((e) => console.log('   ⚠️ 蝦皮頁面開很慢：' + e.message.split('\n')[0]));
   // 已經登入（看得到商品搜尋框）就直接開始，不用按 Enter
   const shopeeIn = await page.getByPlaceholder(/主商品貨號/).first().waitFor({ timeout: 15000 }).then(() => true, () => false);
   if (shopeeIn) console.log('✅ 蝦皮已經是登入狀態，直接開始');
