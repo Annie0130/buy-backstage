@@ -787,12 +787,13 @@ function filterRecords() {
     if (listingOnly && (!r.fields['上架飛鼠'] || /已上架/.test(r.fields['飛鼠狀態'] || ''))) return false;   // 已上架飛鼠的另外列在最下面
     const recDate = r.fields['交易日期'] || r.fields['建立時間']?.slice(0,10) || '';
     // 月份篩選
-    if (activeMonth !== 'all') {
+    // （上架飛鼠清單不看月份／日期：很久以前收的貨標了上架也要看得到）
+    if (!listingOnly && activeMonth !== 'all') {
       if (!recDate.startsWith(activeMonth)) return false;
     }
     // 日期範圍篩選
-    if (dateFrom && recDate && recDate < dateFrom) return false;
-    if (dateTo && recDate && recDate > dateTo) return false;
+    if (!listingOnly && dateFrom && recDate && recDate < dateFrom) return false;
+    if (!listingOnly && dateTo && recDate && recDate > dateTo) return false;
     // 搜尋
     if (query) {
       const text = [
