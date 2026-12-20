@@ -661,7 +661,7 @@ async function missingCheck() {
   missingSave();
   renderMissing();
 }
-// 「還在庫、官網找不到」的：逐件到銀豹查現在的庫存。銀豹沒庫存（或停用、找不到）＝賣掉了，POS 庫存標已售出、不列出來
+// 「還在庫、官網找不到」的：逐件到銀豹查現在的庫存。銀豹沒庫存或停用＝賣掉了，POS 庫存標已售出、不列出來（查不到的不動）
 async function missingVerifyPospal() {
   const d = missingData, cand = d.listedButGone.filter(x => x.rec && !x.done);
   if (!cand.length) return;
@@ -679,7 +679,7 @@ async function missingVerifyPospal() {
     for (const it of res.results || []) {
       const x = part.find(y => y.sn === it.barcode); if (!x) continue;
       x.ppStock = it.found ? (it.enable === 1 ? it.stock : '停用') : '找不到';
-      if (!it.found || it.enable !== 1 || !(it.stock > 0)) sold.push(x);
+      if (it.found && (it.enable !== 1 || !(it.stock > 0))) sold.push(x);   // 只有銀豹裡找得到、而且庫存 0 或停用的才算賣掉；用條碼查不到的不動（條碼寫法可能不一樣，例：27095／C27095）
     }
     if (res.error) { alert('銀豹回應：' + res.error + '\n剩下的這次沒確認到。'); break; }
   }
