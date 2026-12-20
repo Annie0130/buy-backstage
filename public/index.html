@@ -3268,9 +3268,12 @@ function recordToCardData(r) {
   const accOverride = { '原廠盒': hasBox, '保卡': hasCard };
 
   const accRaw = f['配件清單'] || '';
+  // 配件欄裡誤打的外觀／瑕疵描述（刮傷、使用痕跡…）不當配件勾，改放到「功能」那欄
+  const ACC_DEFECT = /刮|傷|痕跡|磕|霉|黴|入塵|裂|脫膜|凹|異常|故障|不良/;
+  const accDefects = accRaw.split(/[、,，\n]/).map(s => s.trim()).filter(s => s && ACC_DEFECT.test(s));
   const accFiltered = accRaw.split(/[、,，\n]/)
     .map(s => s.trim())
-    .filter(s => s && !ALWAYS_ACC.some(a => s.includes(a)))
+    .filter(s => s && !ACC_DEFECT.test(s) && !ALWAYS_ACC.some(a => s.includes(a)))
     .join('、');
   // 鏡頭本來應該有遮光罩但沒附：印卡時在「功能」那欄用紅字寫「無遮光罩」（配件勾選區不放）
   const cardIsLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && !/\+/.test(f['器材一'] || '') && /\d\s*mm/i.test(f['器材一'] || ''));
@@ -3287,6 +3290,7 @@ function recordToCardData(r) {
     .filter(l => l && !l.startsWith('[機身]') && !l.startsWith('[鏡頭]'))
     .map(l => l.replace(/^[^：]+：異常：/, '').replace(/^[^：]+：正常/, '').replace(/^[^：]+：/, '').trim())
     .filter(Boolean).join('\n') || '全數正常';
+  const fnCard = accDefects.length ? [fnClean, ...accDefects.filter(d => !fnClean.includes(d))].join('\n') : fnClean;
 
   return {
     data: {
@@ -3300,7 +3304,7 @@ function recordToCardData(r) {
       shopw:   f['店保'] || '半年保固(180天)',
       acc:     accFiltered,
       noHood:  noHood,
-      fn:      fnClean,
+      fn:      fnCard,
       desc:    f['商品介紹'] || '',
       category: f['品類'] || '',
       mfgwRaw: mfgwRaw,
