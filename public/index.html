@@ -1510,6 +1510,13 @@ function pospalStateSel(r) {
     <option value="repair" ${st === 'repair' ? 'selected' : ''}>🔧 送修中${st === 'repair' ? ' ' + esc(v.slice(8, 13)) : ''}</option>
     <option value="skip" ${st === 'skip' ? 'selected' : ''}>🙈 移除</option></select>${st === 'fail' ? `<div style="font-size:11px;color:#c0392b;white-space:normal;max-width:220px;margin-top:3px">${esc(v.replace(/^失敗\s*\d{4}-\d{2}-\d{2}\s*[：:]?\s*/, ''))}</div>` : ''}`;
 }
+// 進銀豹之後自動排進「上架飛鼠清單」：有售價、不是送修中、飛鼠還沒在賣的才標
+function autoListFields(r) {
+  const f = r.fields || {}, st = String(f['飛鼠狀態'] || '');
+  if (!(Number(f['售價']) > 0) || /^送修/.test(f['銀豹建檔'] || '') || f['上架飛鼠']) return {};
+  if (/已上架/.test(st) && !/已下架|待下架/.test(st)) return {};
+  return {'上架飛鼠': true};
+}
 async function pospalStateSet(id, val) {
   const rec = allRecords.find(x => x.id === id); if (!rec || val === 'api' || val === 'fail') return;
   // 送修回來（從送修中改成別的）：先問維修費用，進貨價會加上去
@@ -1523,9 +1530,11 @@ async function pospalStateSet(id, val) {
   }
   const v = val === 'manual' ? '手動 ' + todayIso() : val === 'skip' ? '略過 ' + todayIso() : val === 'repair' ? '送修 ' + todayIso() : '';
   try {
-    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v || null, ...extra}})});
+    const autoL = val === 'manual' ? autoListFields(rec) : {};
+    const res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v || null, ...extra, ...autoL}})});
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error && (d.error.message || d.error)) || res.status); }
     rec.fields['銀豹建檔'] = v || undefined;
+    if (autoL['上架飛鼠']) { rec.fields['上架飛鼠'] = true; setTimeout(() => showToast('🛒 已自動加進「上架飛鼠清單」'), 2600); }
     if ('維修費用' in extra) rec.fields['維修費用'] = extra['維修費用'] || undefined;
     if (val === 'skip' || val === 'repair') priceSel.delete(id);
     showToast(val === 'repair' ? '🔧 已標送修中：不會送到銀豹、不會放進匯入檔（修好後選單切到「🔧 送修中」改回「未建」）' : val === 'skip' ? '已從定價清單移除（選單切到「🙈 已移除的」可以改回來）' : val === 'manual' ? '已標成「已建」，送到銀豹會略過這件' : '已改回「未建」');
@@ -1566,15 +1575,17 @@ async function markPospalIn() {
   if (!recs.length) { alert('請先勾選已經匯進銀豹的商品（已經標過的不用再勾）'); return; }
   if (!confirm(`把這 ${recs.length} 件標成「已入銀豹」嗎？\n（匯入失敗的請先取消勾選，它們會留在「📭 未入銀豹」）\n\n${recs.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}`).join('\n')}${recs.length > 8 ? '\n…' : ''}`)) return;
   const v = '手動 ' + todayIso();
-  let ok = 0;
+  let ok = 0, listedN = 0;
   for (const r of recs) {
     try {
-      const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v}})});
-      if (res.ok) { r.fields['銀豹建檔'] = v; priceSel.delete(r.id); ok++; }
+      const autoL = autoListFields(r);
+      const res = await adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': v, ...autoL}})});
+      if (res.ok) { r.fields['銀豹建檔'] = v; if (autoL['上架飛鼠']) { r.fields['上架飛鼠'] = true; listedN++; } priceSel.delete(r.id); ok++; }
     } catch (e) {}
   }
   renderPricing();
-  showToast(`✓ 已標 ${ok} 件已入銀豹${ok < recs.length ? `，${recs.length - ok} 件沒標成功（再按一次）` : ''}`);
+  showToast(`✓ 已標 ${ok} 件已入銀豹${listedN ? `，${listedN} 件自動加進「上架飛鼠清單」🛒` : ''}${ok < recs.length ? `，${recs.length - ok} 件沒標成功（再按一次）` : ''}`);
+  try { updateListingBtn(); } catch (e) {}
 }
 // 定價表直接改序號（條碼重複匯不進銀豹時改這裡）
 // 供貨商：定價區直接改，存到收購紀錄「供貨商」欄（下拉會列出用過的）
@@ -1670,7 +1681,7 @@ async function pospalSend() {
   if (!confirm(`要把 ${todo.length} 件建進銀豹嗎？${note ? '\n（' + note + '）' : ''}\n\n${todo.slice(0, 8).map(r => `${r.fields['器材一']}　${r.fields['序號'] || ''}　NT$${r.fields['售價']}`).join('\n')}${todo.length > 8 ? '\n…' : ''}`)) return;
   if (!(await apiBudgetOk(todo.length * 2 + 2, `建 ${todo.length} 件進銀豹`))) return;
   const today = todayIso();
-  let ok = 0; const fails = [], warns = [];
+  let ok = 0, autoListed = 0; const fails = [], warns = [];
   for (let i = 0; i < todo.length; i += 5) {
     const batch = todo.slice(i, i + 5);
     showToast(`送到銀豹中… ${i}/${todo.length}`);
@@ -1685,7 +1696,9 @@ async function pospalSend() {
       if (res.ok) {
         ok++;
         r.fields['銀豹建檔'] = today;
-        adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': today}})}).catch(() => {});
+        const autoL = autoListFields(r);   // 建好就排進上架飛鼠清單
+        if (autoL['上架飛鼠']) { r.fields['上架飛鼠'] = true; autoListed++; }
+        adminFetch('?id=' + r.id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields: {'銀豹建檔': today, ...autoL}})}).catch(() => {});
         if (res.warn) warns.push(`${r.fields['器材一']}：${res.warn}`);
       } else {
         fails.push(`${r.fields['器材一']}：${res.msg}`);
@@ -1699,7 +1712,8 @@ async function pospalSend() {
     if (fails.some(f => /次數用完/.test(f))) break;
   }
   renderPricing(); pospalUsage();
-  alert(`✅ 建好 ${ok} 件${fails.length ? `\n❌ 沒建成功 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}${warns.length ? `\n⚠️ 要到銀豹確認：\n${warns.slice(0, 10).join('\n')}` : ''}`);
+  try { updateListingBtn(); } catch (e) {}
+  alert(`✅ 建好 ${ok} 件${autoListed ? `（${autoListed} 件已自動加進「🛒 上架飛鼠清單」）` : ''}${fails.length ? `\n❌ 沒建成功 ${fails.length} 件：\n${fails.slice(0, 10).join('\n')}` : ''}${warns.length ? `\n⚠️ 要到銀豹確認：\n${warns.slice(0, 10).join('\n')}` : ''}`);
 }
 // 以前在試算表／銀豹定的價沒有寫回收購紀錄：用序號對照「📦 POS 庫存」（銀豹的售價）補回來
 async function priceFromPos() {
