@@ -1373,6 +1373,8 @@ function pricingRows() {
     const relistToday = relistDay(f) === today;
     // 有打搜尋：不管收購日期、月份、送修或已入銀豹，名稱或序號有對到就列出來（找舊貨、送修回來的用）
     if (q) return `${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q);
+    // 維修中：不管收購日期、月份，送修的全部列出來
+    if (mode === 'repair') return /^送修/.test(f['銀豹建檔'] || '');
     // 重新上架日是今天的，即使收購日較早，也要出現在「當日收購」（不計入當日金額）
     if (!relistToday && day < PRICE_SINCE) return false;   // 以前的不列
     if (q && !(`${f['器材一']} ${f['序號'] || ''}`.toLowerCase().includes(q))) return false;
@@ -1509,7 +1511,7 @@ function pospalStateSel(r) {
     ${st === 'api' ? `<option value="api" selected>✓ 已建 ${esc(v.slice(5, 10))}</option>` : ''}
     <option value="manual" ${st === 'manual' ? 'selected' : ''}>✓ 已建（自己建）</option>
     <option value="repair" ${st === 'repair' ? 'selected' : ''}>🔧 送修中${st === 'repair' ? ' ' + esc(v.slice(8, 13)) : ''}</option>
-    <option value="skip" ${st === 'skip' ? 'selected' : ''}>🙈 移除</option></select>${st === 'fail' ? `<div style="font-size:11px;color:#c0392b;white-space:normal;max-width:220px;margin-top:3px">${esc(v.replace(/^失敗\s*\d{4}-\d{2}-\d{2}\s*[：:]?\s*/, ''))}</div>` : ''}`;
+    <option value="skip" ${st === 'skip' ? 'selected' : ''}>🙈 移除</option></select>${st === 'repair' ? `<div><button onclick="repairDone('${r.id}')" style="margin-top:4px;padding:4px 10px;background:#2b8a3e;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">✅ 修好了，要上架</button></div>` : ''}${st === 'fail' ? `<div style="font-size:11px;color:#c0392b;white-space:normal;max-width:220px;margin-top:3px">${esc(v.replace(/^失敗\s*\d{4}-\d{2}-\d{2}\s*[：:]?\s*/, ''))}</div>` : ''}`;
 }
 // 進銀豹之後自動排進「上架飛鼠清單」：有售價、不是送修中、飛鼠還沒在賣的才標
 function autoListFields(r) {
@@ -1517,6 +1519,49 @@ function autoListFields(r) {
   if (!(Number(f['售價']) > 0) || /^送修/.test(f['銀豹建檔'] || '') || f['上架飛鼠']) return {};
   if (/已上架/.test(st) && !/已下架|待下架/.test(st)) return {};
   return {'上架飛鼠': true};
+}
+// 維修回來：問維修費用、確認售價 → 改回「未建」（可以送銀豹）、標今天重新上架、加進上架飛鼠清單，並勾起來方便印卡
+async function repairDone(id) {
+  const rec = allRecords.find(x => x.id === id); if (!rec) return;
+  const f = rec.fields, name = f['器材一'] || '';
+  const cur = Number(f['維修費用']) || 0;
+  const ans = prompt(`🔧 ${name}（序號 ${f['序號'] || '—'}）修好了\n\n① 維修花了多少錢？（進貨價會變成 收購 ${(Number(f['收購總金額']) || 0).toLocaleString()} ＋ 維修費用）\n沒有花錢就打 0`, cur ? String(cur) : '0');
+  if (ans === null) return;
+  const cost = parseInt(String(ans).replace(/[^\d]/g, '')) || 0;
+  const p0 = Number(f['售價']) > 0 ? String(f['售價']) : '';
+  const pa = prompt(`② ${name} 要賣多少？${p0 ? '（目前 ' + Number(p0).toLocaleString() + '，不改直接按確定）' : ''}`, p0);
+  if (pa === null) return;
+  const price = parseInt(String(pa).replace(/[^\d]/g, '')) || 0;
+  if (!price) { alert('要有售價才能上架，請再按一次填售價'); return; }
+  const tmp = {...rec, fields: {...f, '售價': price, '維修費用': cost || undefined}};
+  if (typeof lowPriceOk === 'function' && !lowPriceOk(tmp, price)) return;
+  const fields = {'銀豹建檔': null, '維修費用': cost || null, '售價': price, '重新上架日': todayIso(), '上架飛鼠': true};
+  // 官網還在賣的（送修前就上架、沒下架）：不要再上架一次，會變兩筆
+  let stillLive = false;
+  try {
+    const sr = await adminFetch('', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({serials: [String(f['序號'] || '').trim()]})}, '/.netlify/functions/storefront-check');
+    const sd = await sr.json().catch(() => ({}));
+    stillLive = !!(sr.ok && sd.live && sd.live[String(f['序號'] || '').trim()]);
+  } catch (e) {}
+  if (stillLive) delete fields['上架飛鼠'];
+  // 飛鼠狀態寫「重新上架 時間」：上架程式才不會因為以前上架成功過而跳過
+  if (!stillLive) { const n = new Date(); fields['飛鼠狀態'] = `重新上架 ${n.getFullYear()}/${n.getMonth() + 1}/${n.getDate()} ${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`; }
+  try {
+    let res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields})});
+    if (!res.ok) {   // 表格沒有「重新上架日」欄位時，不寫那欄再試一次
+      delete fields['重新上架日'];
+      res = await adminFetch('?id=' + id, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({fields})});
+    }
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error((d.error && (d.error.message || d.error)) || res.status); }
+    for (const [k, v] of Object.entries(fields)) rec.fields[k] = (v === null || v === '') ? undefined : v;
+  } catch (e) { alert('❌ 沒改成功：' + e.message); return; }
+  priceSel.add(id);
+  const flt = document.getElementById('price-filter'); if (flt) flt.value = 'today';
+  const q = document.getElementById('price-q'); if (q) q.value = f['序號'] || name;
+  renderPricing();
+  try { updateListingBtn(); } catch (e) {}
+  if (stillLive) alert(`ℹ️ ${name} 在官網上還查得到（送修前就上架了），所以不會再上架一次。\n售價有改的話，到飛鼠改價就好。`);
+  alert(`✅ ${name} 已改成「維修回來、要上架」\n\n・已勾起來${stillLive ? '' : '，也加進「🛒 上架飛鼠清單」'}\n・接下來在上面按：\n   1. 「📤 送到銀豹（勾選的）」（這台以前已經在銀豹裡的話，銀豹那格改選「✓ 已建（自己建）」就好）\n   2. 「🖨️ 印卡（勾選的）」\n   3. 拍照，到上架控制台按「一鍵上架」`);
 }
 async function pospalStateSet(id, val) {
   const rec = allRecords.find(x => x.id === id); if (!rec || val === 'api' || val === 'fail') return;
@@ -1538,7 +1583,7 @@ async function pospalStateSet(id, val) {
     if (autoL['上架飛鼠']) { rec.fields['上架飛鼠'] = true; setTimeout(() => showToast('🛒 已自動加進「上架飛鼠清單」'), 2600); }
     if ('維修費用' in extra) rec.fields['維修費用'] = extra['維修費用'] || undefined;
     if (val === 'skip' || val === 'repair') priceSel.delete(id);
-    showToast(val === 'repair' ? '🔧 已標送修中：不會送到銀豹、不會放進匯入檔（修好後選單切到「🔧 送修中」改回「未建」）' : val === 'skip' ? '已從定價清單移除（選單切到「🙈 已移除的」可以改回來）' : val === 'manual' ? '已標成「已建」，送到銀豹會略過這件' : '已改回「未建」');
+    showToast(val === 'repair' ? '🔧 已標送修中：不會送到銀豹、不會放進匯入檔（修好後上面選單切到「維修中」，按「✅ 修好了，要上架」）' : val === 'skip' ? '已從定價清單移除（選單切到「🙈 已移除的」可以改回來）' : val === 'manual' ? '已標成「已建」，送到銀豹會略過這件' : '已改回「未建」');
   } catch (e) { alert('❌ 沒改成功：' + e.message); }
   renderPricing();
 }
