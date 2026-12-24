@@ -2281,10 +2281,7 @@ function showListing(id){
   const shutterMatch = shutterRaw.match(/(\d+)次/) || shutterRaw.match(/^(\d+)$/);
   const shutter = shutterMatch ? shutterMatch[1] : '';
 
-  // 新舊程度對應
-  const condMap = {'全新':'100%新','近無使用痕跡':'90%新以上','些許使用痕跡':'80%新','使用痕跡多':'75%新'};
-  const condAdj = adjustCond(cond, fnNote);   // 備註寫痕跡多就不能是 90%
-  const condPct = condMap[condAdj]||condAdj||'—';
+  const condPct = cond||'—';
 
   // 保固說明
   // 原廠在保 → 寫原廠保固；不然看「店保」（空白＝半年）
@@ -2318,13 +2315,7 @@ function showListing(id){
 【保固狀態】${warrantyStr}
 【配件說明】${accDesc}
 【BSMI商檢字號】
-NCC：（請自行填入）
---------------------------------------
-【商品狀態分級說明】
-● 100%新 = 全新未拆封新品
-●   90%新 = 機況近全新、使用痕跡不明顯
-●   85%新 = 僅些許使用小痕跡，不影響心情
-●   80%新 = 外觀較重的使用痕跡，會特別標注位置`;
+NCC：（請自行填入）`;
 
   const modalContent = document.getElementById('listing-modal-content');
   modalContent.innerHTML = `
@@ -4236,7 +4227,7 @@ const EDIT_FIELDS = [
   {key:'貨品來源', label:'貨品來源', type:'select', options:['公司貨','水貨']},
   {key:'原廠保固', label:'原廠保固狀態', type:'select', options:['已過保','在保','不確定']},
   {key:'店保', label:'本店保固（可選也可自己打）', type:'combo'},
-  {key:'新舊程度', label:'新舊程度', type:'select', options:['全新','近無使用痕跡','些許使用痕跡','使用痕跡多']},
+  {key:'新舊程度', label:'新舊程度', type:'select', options:['全新','95%','90%','85%','80%','75%']},
   {key:'盒裝', label:'盒裝', type:'select', options:['有盒子','無盒子']},
   {key:'盒單', label:'盒單', type:'select', options:['無盒無單','有盒無單','有盒有單','無盒有單']},
   {key:'缺失配件', label:'缺失配件', type:'textarea'},
