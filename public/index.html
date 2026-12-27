@@ -3701,6 +3701,8 @@ const pqRow = (src, r) => src === '收購紀錄'
 // 勾選的（收購＋POS）放進排隊；已經在排隊的不重複加
 // ─── 改價（不是第一次定價）：同步到銀豹、另一張表也改、新卡送去排隊 ───
 // src：'收購紀錄' 或 'POS庫存'；oldP 有值（>0）才算改價，第一次定價走「📤 送到銀豹」
+// 收購紀錄若還沒進銀豹（銀豹建檔不是 api／manual，POS 庫存也沒這條碼），只存售價就停：不打銀豹、不跳銀豹提醒、不查官網、不加印卡排隊
+// 已在銀豹的收購紀錄、POS庫存、以及儀表板「💲 改價」（force／repriceIntent）仍走完整改價流程
 const snKey = (x) => String(x || '').trim().toUpperCase().replace(/^0+/, '');
 let repriceIntent = null;   // 從儀表板「💲 改價」連過來的那一筆：存檔一定當改價處理
 async function afterPriceChange(src, rec, oldP, newP) {
@@ -3709,6 +3711,12 @@ async function afterPriceChange(src, rec, oldP, newP) {
   if (force) repriceIntent = null;
   if (!rec || !(newP > 0) || (!force && (!(oldP > 0) || oldP === newP))) return;
   let sn = src === '收購紀錄' ? rec.fields['序號'] : rec.fields['條碼'];
+  if (src === '收購紀錄' && !force) {
+    const st = pospalState(rec.fields['銀豹建檔']);
+    const inPospal = st === 'api' || st === 'manual';
+    const inPos = !!(sn && typeof posRecs !== 'undefined' && posRecs.some(r => snKey(r.fields['條碼']) === snKey(sn)));
+    if (!inPospal && !inPos) return;   // 還沒送到銀豹：售價已存，改價同步等建檔後再做
+  }
   if (src === '收購紀錄' && typeof posRecs !== 'undefined') { const pr = posRecs.find(r => snKey(r.fields['條碼']) === snKey(sn)); if (pr) sn = pr.fields['條碼']; }   // 用銀豹那邊的寫法
   const name = src === '收購紀錄' ? rec.fields['器材一'] : rec.fields['名稱'];
   const notes = [];
