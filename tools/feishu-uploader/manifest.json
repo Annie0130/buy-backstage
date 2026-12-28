@@ -1,6 +1,6 @@
 {
- "version": "20261228-1537",
- "note": "蝦皮自訂標題／價格不再填進分類選單的搜尋框",
+ "version": "20261228-1610",
+ "note": "上架時商品狀態自動選二手",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "f99838951371ff666aa11368f02d6049fbb6825a1c873f299ae1363ce7a731b9"
+   "sha256": "2e0bd71c1db9f1bbb302ee3c1897a192c9a9472504fea094d82aae5d75cd2b44"
   },
   {
    "path": "使用說明.txt",

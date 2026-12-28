@@ -1278,6 +1278,26 @@ function platformCategory(platform, r) {
   }
   return '';
 }
+// 飛鼠「商品狀態」下拉選單：預設是「全新」，店裡都是二手 → 選「二手」（會跟著同步到蝦皮）
+async function setProductCondition(page, problems) {
+  try {
+    const sel = page.locator(`xpath=${labelXPath('商品狀態', { all: true })}/following::select[1]`).first();
+    if (!(await sel.count())) { problems.push('找不到「商品狀態」，請手動選二手'); return; }
+    const got = await sel.evaluate((el) => {
+      const opt = [...el.options].find((o) => /二手/.test(o.text)) || [...el.options].find((o) => /中古|使用過|USED/i.test(o.text));
+      if (!opt) return { ok: false, opts: [...el.options].map((o) => o.text.trim()) };
+      el.value = opt.value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (window.jQuery) { window.jQuery(el).trigger('change'); window.jQuery(el).trigger('chosen:updated'); }
+      return { ok: true, text: opt.text.trim() };
+    });
+    if (got.ok) console.log(`   🏷️ 商品狀態：${got.text}`);
+    else problems.push(`「商品狀態」沒有二手選項（只有：${got.opts.join('、')}），請手動選`);
+  } catch (e) {
+    problems.push('「商品狀態」沒設成二手，請手動選');
+  }
+}
 // 在這一列的第 n 個下拉選單，選文字完全一樣的選項（被美化套件藏起來的 select 也能選）
 async function pickRowSelect(row, index, text) {
   const sel = row.locator('select').nth(index);
@@ -1638,6 +1658,7 @@ async function fillProduct(page, r) {
   await fill(page, '商品名稱', r['標題'] || r['商品名稱'], problems);
   await fill(page, '品牌', r['品牌'], problems);
   await setCategory(page, r, problems);
+  await setProductCondition(page, problems);
 
   if (CONFIG.introTo === 'feature1' && r['商品介紹']) {
     await fill(page, '商品特色', r['商品介紹'], problems);
