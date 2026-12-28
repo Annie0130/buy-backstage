@@ -999,7 +999,7 @@ function closeAsk() { if (RL) { RL.close(); RL = null; } }
 
 // ---------- 依「欄位標題文字」找輸入框 ----------
 // 飛鼠表單是「標題在上、輸入框在下」，所以找到標題文字後，取它後面第一個輸入框。
-const TEXT_INPUT = "input[not(@type='hidden') and not(@type='checkbox') and not(@type='radio') and not(@type='file') and not(@readonly) and not(contains(@class,'tt-hint'))]";
+const TEXT_INPUT = "input[not(@type='hidden') and not(@type='checkbox') and not(@type='radio') and not(@type='file') and not(@readonly) and not(contains(@class,'tt-hint')) and not(contains(@class,'chosen-search-input')) and not(ancestor::*[contains(@class,'chosen-container')])]"; // chosen 下拉選單裡的搜尋框不是欄位（以前蝦皮自訂標題／價格被填進分類選單的搜尋框）
 
 function labelXPath(label, { prefix = false, all = false } = {}) {
   // 比對時忽略空白和 *（「SKU 貨號 *」「SKU貨號」都算）
