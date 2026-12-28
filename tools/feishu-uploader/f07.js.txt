@@ -1987,7 +1987,7 @@ const IMG_RE = /\.(jpe?g|png)$/i;
 const BLACK_MEAN = 60; // 平均亮度低於這個（0～255）…（手機／LINE 傳的照片壓縮過，黑畫面不會是全黑）
 const BLACK_P90 = 95;  // …而且 90% 的像素都比這個暗（容許邊角漏一點光、雜訊），就當作黑畫面
 // 每件商品大約拍幾張（只用來檢查有沒有漏拍；分組一律看黑畫面）
-const PHOTO_COUNT = { camera: [6, 99], lens: [4, 99] }; // [最少, 最多]：多拍沒關係，只有太少才提醒
+const PHOTO_COUNT = { camera: [6, 99], lens: [5, 99] }; // [最少, 最多]：多拍沒關係，只有太少才提醒
 // 全新未拆的只拍外盒也可以：至少 1 張就好，不跳張數警告
 const expectedPhotos = (r) => (r && /全新/.test(r['新舊程度'] || '') ? [1, 99] : r && gearType(r) === 'lens' ? PHOTO_COUNT.lens : PHOTO_COUNT.camera);
 const countText = ([a, b]) => (b >= 99 ? `至少 ${a} 張` : a === b ? `${a} 張` : `${a}～${b} 張`);
@@ -2116,9 +2116,11 @@ async function photosOrderMain() {
   if (rows.some((r) => r._refill)) console.log(`（補照片清單 ${rows.filter((r) => r._refill).length} 件排在最前面，後面是新商品）\n`);
   rows.filter((r) => r._missing).forEach((r) => console.log(`⚠️ 補照片清單裡的序號 ${r['條碼']} 在收購紀錄找不到，請檢查有沒有打錯`));
   const lines = [`拍照順序　${new Date().toLocaleString('zh-TW', { hour12: false })}`, '',
-    `照這個順序拍：相機 ${countText(PHOTO_COUNT.camera)}、鏡頭 ${countText(PHOTO_COUNT.lens)}。`,
-    '每拍完一件，一定要蓋上鏡頭蓋拍 1 張「全黑」當分隔！', ''];
-  rows.forEach((r, i) => { autoFill(r); lines.push(`${i + 1}. ${r['商品名稱']}　序號 ${r['條碼']}　（${gearType(r) === 'lens' ? '鏡頭' : '相機'} ${countText(expectedPhotos(r))}）${r._isDraft ? '　【飛鼠已是草稿，等補照片】' : ''}${r._refill ? '　【補照片】' : ''}`, '   → 拍完蓋鏡頭蓋拍 1 張全黑'); });
+    `統一規則：機身${countText(PHOTO_COUNT.camera)}、鏡頭${countText(PHOTO_COUNT.lens)}；每拍完一件蓋鏡頭蓋拍 1 張全黑當分隔。`, ''];
+  rows.forEach((r, i) => {
+    autoFill(r);
+    lines.push(`${i + 1}. ${r['商品名稱']}　序號 ${r['條碼']}${r._isDraft ? '　【飛鼠已是草稿，等補照片】' : ''}${r._refill ? '　【補照片】' : ''}`);
+  });
   if (HAVE_PHOTOS.length) {
     lines.push('', `📁 這 ${HAVE_PHOTOS.length} 件已經有分好的照片，不用拍（按「一鍵上架」會直接用這些照片上架）：`);
     HAVE_PHOTOS.forEach((r) => lines.push(`   ・${r['商品名稱']}　序號 ${r['條碼']}（${productPhotos(r['條碼']).length} 張）`));
