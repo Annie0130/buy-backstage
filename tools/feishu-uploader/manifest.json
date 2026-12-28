@@ -1,6 +1,6 @@
 {
- "version": "20261228-1610",
- "note": "上架時商品狀態自動選二手",
+ "version": "20261228-1642",
+ "note": "簡化拍照順序清單、鏡頭改至少5張",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "2e0bd71c1db9f1bbb302ee3c1897a192c9a9472504fea094d82aae5d75cd2b44"
+   "sha256": "4c669d45185d337f43afe72f2655aba4572a91e59807358d2d2988fecf6e3c2d"
   },
   {
    "path": "使用說明.txt",
