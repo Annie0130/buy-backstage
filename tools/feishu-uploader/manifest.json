@@ -1,6 +1,6 @@
 {
- "version": "20261231-2041",
- "note": "新增「📁 幫每件商品建資料夾」：照片放進序號資料夾就照資料夾分組",
+ "version": "20261231-2047",
+ "note": "控制台更新後自動換成新版（不用手動關黑色視窗）",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -20,12 +20,12 @@
   {
    "path": "panel.html",
    "url": "f03.html.txt",
-   "sha256": "6610a0818637519063aa9b45c1c2e37f9f5a4cc391a90a5dbd92eff89c740142"
+   "sha256": "c839dedcf50b72093d6d336ec4012db919a049f7a8cbc5e626827095429298b2"
   },
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "2739d780dc317ee232b1e97a71ee5ef9a9e777599b5dd553ba82ecb2b142a561"
+   "sha256": "30639a0ee01bf2fba6650652d805f99b06a49cf325ab6e9f5a9292160be2109d"
   },
   {
    "path": "shopee-minqty.js",

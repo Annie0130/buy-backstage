@@ -161,6 +161,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, { ok: true });
     }
     if (url.pathname === '/api/stop' && req.method === 'POST') { stopJob(); return json(res, { ok: true }); }
+    // 新版控制台啟動時發現舊的還開著：請舊的自己關掉，讓新版接手（有工作在跑就不關）
+    if (url.pathname === '/api/quit' && req.method === 'POST') { if (job) return json(res, { ok: false, busy: true }); json(res, { ok: true }); setTimeout(() => process.exit(0), 300); return; }
     if (url.pathname === '/api/refill') {
       if (req.method === 'POST') { const b = await body(req); return json(res, { ok: true, list: writeRefill(b.list || []) }); }
       return json(res, { ok: true, list: readRefill() });
@@ -227,11 +229,45 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let RETRIED = false;
+function useOld(msg) {
+  console.log(msg || '控制台已經開著了，直接打開瀏覽器…（如果按鈕說「沒有這個功能」：關掉所有黑色視窗再重開控制台）');
+  openPath(`http://localhost:${PORT}`);
+  setTimeout(() => process.exit(0), 1500);
+}
+// 更新程式換掉 panel.js 後：沒有工作在跑時，自己重新啟動成新版（不用手動關控制台）
+const SELF_MTIME = fs.statSync(__filename).mtimeMs;
+let RESTARTING = false;
+setInterval(() => {
+  if (RESTARTING || job) return;
+  let m = SELF_MTIME; try { m = fs.statSync(__filename).mtimeMs; } catch (e) { return; }
+  if (m === SELF_MTIME) return;
+  RESTARTING = true;
+  console.log('偵測到控制台更新了，重新啟動成新版…');
+  for (const c of clients) { try { c.end(); } catch (e) {} }
+  server.close(() => {
+    const child = spawn(process.execPath, [__filename, '--no-open'], { cwd: DIR, stdio: 'inherit' });
+    child.on('exit', (code) => process.exit(code || 0));
+  });
+  if (server.closeAllConnections) server.closeAllConnections();
+}, 20 * 1000);
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
-    console.log('控制台已經開著了，直接打開瀏覽器…');
-    openPath(`http://localhost:${PORT}`);
-    setTimeout(() => process.exit(0), 1500);
+    // 舊的控制台還開著：先請它關掉（更新後才會用新程式），關不掉（舊版或有工作在跑）才直接打開瀏覽器
+    if (!RETRIED) {
+      RETRIED = true;
+      const rq = http.request({ host: '127.0.0.1', port: PORT, path: '/api/quit', method: 'POST' }, (r) => {
+        let d = ''; r.on('data', (c) => (d += c)); r.on('end', () => {
+          let ok = false; try { ok = JSON.parse(d).ok; } catch (err) {}
+          if (ok) { console.log('舊的控制台已關掉，換成新版…'); setTimeout(() => server.listen(PORT, '127.0.0.1'), 1200); }
+          else useOld(d.includes('busy') ? '舊的控制台還有工作在跑，先用舊的；跑完後關掉控制台再重開就會換新版。' : '');
+        });
+      });
+      rq.on('error', () => useOld(''));
+      rq.end();
+      return;
+    }
+    useOld('');
   } else { console.error(e); process.exit(1); }
 });
 // 賣掉自動下架：網站每 30 分鐘查銀豹、把賣掉的標「待下架」；控制台開著時，營業時間（14:00～22:30）每 30 分鐘去飛鼠下架

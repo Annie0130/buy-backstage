@@ -248,7 +248,7 @@ let running = false, dangers = [];
 async function run(cmd, serials) {
   if (running) return toast('還有功能在跑，請等它跑完');
   const r = await post('/api/run', { cmd, serials });
-  if (!r.ok) toast(r.msg);
+  if (!r.ok) toast(r.msg === '沒有這個功能' ? '控制台還是舊版：請關掉所有黑色視窗（或重開電腦），再打開★控制台' : r.msg);
 }
 function runAddPhotos() {
   const s = $('serials').value.trim().split(/[\s,，、]+/).filter(Boolean);
