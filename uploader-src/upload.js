@@ -509,6 +509,8 @@ function airtableToRow(f, tag) {
     快門次數: (str(f['快門數'] || '').match(/(\d{2,})/) || [])[1] || '',
     交易日期: str(f['交易日期']),
     品類: str(f['品類'] && f['品類'].name ? f['品類'].name : f['品類']),
+    原廠保固: str(f['原廠保固']),
+    店保: str(f['店保']),
   };
 }
 
@@ -791,22 +793,78 @@ function shortModelVariants(name) {
   const noPrefix = kitless.replace(/\s+(FE|EF-?S|EF-?M|EF|RF-?S|RF|XF|XC|Z|DX|AF-?S|AF|E|M\.?Zuiko|DG|DC)(?=\s|\d)/gi, ' ').replace(/\s+/g, ' ').trim();
   return [...new Set([n, noSpec, noMount, noAperture, kitless, noPrefix])];
 }
+// 蝦皮標題還有空位時補的搜尋詞（照實寫：品牌中文名、類型、保固、外觀），放在場景／特色詞後面，塞到 60 字為止
+const BRAND_ZH_RE = [[/sony/i, '索尼'], [/canon/i, '佳能'], [/nikon|nikkor/i, '尼康'], [/fuji/i, '富士'], [/olympus|om system|\bom-?\d/i, '奧林巴斯'],
+  [/panasonic|lumix/i, '松下'], [/leica/i, '徠卡'], [/ricoh/i, '理光'], [/pentax/i, '賓得士'], [/sigma/i, '適馬'], [/tamron/i, '騰龍'], [/hasselblad/i, '哈蘇'], [/viltrox/i, '唯卓仕'], [/samyang/i, '森養']];
+const THIRD_PARTY_RE = /sigma|tamron|tokina|samyang|viltrox|laowa|ttartisan|7artisans|yongnuo|meike/i;
+function shopeeExtraWords(r) {
+  const name = r['商品名稱'] || '';
+  const t = gearType(r);
+  const w = [];
+  if (/\bGR\s?(II|III|IV|2|3|4)?x?\b/i.test(name) && /ricoh/i.test(name)) w.push('街拍神機');
+  if (/x100/i.test(name)) w.push('旁軸相機');
+  const cat = `${r['品類'] || ''} ${name}`;
+  if (t !== 'lens') { if (/APS-?C/i.test(cat) || /ricoh\s+gr|x100|x-?e\d|x-?t\d{2}|x-?s\d{2}|zv-?e10|a6\d{3}|eos\s?m|r50|r10|r7\b|z\s?(50|30|fc)|\d{2,3}D\b/i.test(name)) w.push('APSC');
+    else if (/全片幅|全幅/.test(cat) || /a7|a9|a1\b|zv-?e1\b|\br[56]\b|\br8\b|\bz\s?[5-9]\b|5d|6d|d7[5-8]0|d8\d0/i.test(name)) w.push('全片幅');
+    else if (/M43/i.test(cat) || /olympus|om-?\d|lumix\s+g/i.test(name)) w.push('M43'); }
+  if (t === 'compact') w.push('隨身機', '口袋相機', '數位相機', '街拍', '旅遊', '日常紀錄');
+  else if (t === 'mirrorless') w.push('微單眼', '無反相機', '旅遊', '日常');
+  else if (t === 'dslr') w.push('單眼相機', '數位單眼', '旅遊', '日常');
+  else if (t === 'lens') {
+    w.push(THIRD_PARTY_RE.test(name) ? '副廠鏡頭' : '原廠鏡頭', '交換鏡頭');
+    const mount = /\b(FE|E)\s|for\s+sony/i.test(name) ? 'E接環' : /\bRF|for\s+canon\s+rf/i.test(name) ? 'RF接環' : /\bEF/i.test(name) ? 'EF接環'
+      : /\bZ\s|for\s+nikon\s+z/i.test(name) ? 'Z接環' : /\bX[FC]\b|for\s+fuji/i.test(name) ? 'X接環' : /m43|m\.?zuiko|lumix\s+g\b/i.test(name) ? 'M43' : '';
+    if (mount) w.push(mount);
+  }
+  const zh = BRAND_ZH_RE.find(([re]) => re.test(name));
+  if (zh) w.push(zh[1]);
+  const cond = r['新舊程度'] || '';
+  if (/全新/.test(cond)) w.push('未使用');
+  else if (/近無使用痕跡/.test(cond)) w.push('外觀漂亮', '保存良好');
+  if (/在保/.test(r['原廠保固'] || '')) w.push('原廠保固中');
+  else if (r['店保'] && !/無/.test(r['店保'])) w.push('店家保固');
+  return w;
+}
 // 蝦皮標題：型號＋最重要的詞放最前面（手機大約只顯示前 20 字），#序號放最後，最多 60 字
 function buildShopeeTitle(r) {
   const serial = r['條碼'] || '';
   const tail = serial ? ` #${serial}` : '';
   const t = gearType(r);
   const used = /全新/.test(r['新舊程度'] || '') ? '' : t === 'lens' ? '二手鏡頭' : '二手相機';   // 全新品不寫「二手」
-  const first = t === 'lens' ? [...sceneWords(r), ...conditionWords(r)] : [...conditionWords(r), ...sceneWords(r)];
-  const words = [...new Set([...first, ...titleFeatures(r), used])];
-  for (const model of shortModelVariants(r['商品名稱'] || '')) {
-    if ((model + tail).length > SHOPEE_TITLE_MAX) continue;
-    let out = model;
-    for (const w of words) if (!out.includes(w) && (`${out} ${w}${tail}`).length <= SHOPEE_TITLE_MAX) out += ` ${w}`;
-    return out + tail;
+  const fits = (x) => (x + tail).length <= SHOPEE_TITLE_MAX;
+  // 跟飛鼠標題同一種寫法：「(賣點) 型號 特色… 口袋相機 APSC 二手相機 林相攝影」
+  // 名詞（類型、片幅、品牌中文、場景）優先，「極新品」這種狀況詞放後面；有空位才加店名
+  const base = buildTitle(r).replace(/\s*#\s*\S*\s*$/, '').replace(/\s*林相攝影\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = base.match(/^\s*([（(][^)）]{1,14}[)）])\s*/);
+  const head = m ? m[1] : '';
+  const condW = conditionWords(r);
+  const isCond = (w) => condW.includes(w) || CONDITION_WORDS.test(w) && !(CONDITION_WORDS.lastIndex = 0);
+  const name = (r['商品名稱'] || '').replace(/\s+/g, ' ').trim();
+  const after = base.slice(m ? m[0].length : 0).replace(name, ' ').split(' ').filter((w) => w && w !== used && w !== '含鏡頭' || w === '含鏡頭');
+  const feats = after.filter((w) => w && w !== used && !isCond(w));
+  const shutter = condW.filter((w) => w === '快門少');
+  const words = [...new Set([...shutter, ...shopeeExtraWords(r).filter((w) => w === '原廠保固中'), ...feats, ...shopeeExtraWords(r).filter((w) => !['外觀漂亮', '保存良好', '未使用'].includes(w)), ...titleFeatures(r),
+    ...condW.filter((w) => w !== '快門少'), ...shopeeExtraWords(r)])];
+  const build = (h, mv) => {
+    let out = `${h} ${mv}`.trim();
+    if (!fits(out)) return null;
+    let n = 0;
+    for (const w of words) if (w && !out.includes(w) && fits(`${out} ${w} ${used}`.trim())) { out += ` ${w}`; n++; }
+    if (used && fits(`${out} ${used}`)) out += ` ${used}`;
+    if (fits(`${out} 林相攝影`)) out += ' 林相攝影';
+    return { out: out.replace(/\s+/g, ' ').trim() + tail, n };
+  };
+  // 型號太長擠掉特色詞時，換短一點的型號寫法（拿掉 IS STM、光圈…）；至少要有 3 個詞
+  let best = null;
+  for (const mv of shortModelVariants(name)) for (const h of head ? [head, ''] : ['']) {
+    const c = build(h, mv);
+    if (!c) continue;
+    if (c.n >= 3) return c.out;
+    if (!best || c.n > best.n) best = c;
   }
+  if (best) return best.out;
   const room = SHOPEE_TITLE_MAX - tail.length;
-  return (r['商品名稱'] || '').slice(0, Math.max(room, 0)).trim() + tail;
+  return name.slice(0, Math.max(room, 0)).trim() + tail;
 }
 
 // ---------- 自動判斷品牌 / 分類（Excel 留空時才補） ----------
