@@ -2109,6 +2109,26 @@ async function photoOrderRows() {
   await flushAirtable();
   return refill.concat(out);
 }
+// 📁 在「照片放這裡」幫每件要拍的商品建一個資料夾：「序號 商品名稱」，照片直接放進對應的資料夾，上架時照資料夾分組（不用黑畫面、不用改檔名）
+async function mkdirsMain() {
+  fs.mkdirSync(INBOX_DIR, { recursive: true });
+  const rows = (await photoOrderRows()).filter((r) => r['條碼'] && !r._missing);
+  if (!rows.length) { console.log('目前沒有要拍照的商品（收購後台標記上架、還沒上架、還沒有照片的）。'); return; }
+  const existing = fs.readdirSync(INBOX_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+  const clean = (t) => String(t || '').replace(/[\\/:*?"<>|#]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  let made = 0;
+  console.log(`📁 在${INBOX_NAME}建立資料夾（序號放最前面，照片丟進對應的資料夾就好）：`);
+  for (const r of rows) {
+    const sn = clean(r['條碼']);
+    const have = existing.find((d) => d === sn || d.startsWith(sn + ' ') || d.startsWith(sn + '_'));
+    if (have) { console.log(`   ・${have}（已經有了）`); continue; }
+    const name = `${sn} ${clean(r['商品名稱'])}`.trim();
+    try { fs.mkdirSync(path.join(INBOX_DIR, name)); made++; console.log(`   ✅ ${name}`); }
+    catch (e) { console.log(`   ⚠️ ${name}：建立失敗（${e.message}）`); }
+  }
+  console.log(`\n新建 ${made} 個資料夾。把照片放進對應的資料夾，再按「🚀 一鍵上架」。`);
+  console.log('（資料夾名稱最前面的序號不要改；沒放照片的空資料夾會留著，下次再放）');
+}
 async function photosOrderMain() {
   fs.mkdirSync(INBOX_DIR, { recursive: true });
   ensureRefillFile();
@@ -2258,6 +2278,8 @@ async function photosMain() {
     return toks.find((t) => /^[A-Za-z]?\d{5,}$/.test(t) && !isDateish(t) && !rowIdx.has(snKey(t))) || '';
   };
   const matchRow = (rel) => {
+    // 「📁 建資料夾」建的資料夾：「序號 商品名稱」→ 最前面那段就是序號（30791034_1 這種有底線的也對得到）
+    if (rel.includes('/')) { const head = rel.split('/')[0].trim().split(/\s+/)[0]; if (rowIdx.has(snKey(head))) return rowIdx.get(snKey(head)); }
     const nameAll = rel.replace(/\.[^.]+$/, '');
     CUR_HAS_DATE = /(^|[^0-9])20\d{6}([^0-9]|$)/.test(nameAll);
     const tokens = nameAll.split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -4141,6 +4163,7 @@ async function checkUpdate() {
 }
 if (require.main === module && !READ_ONLY_CMDS.includes(process.argv[2]) && !process.argv.includes('--list')) takeLock();
 if (require.main === module) (process.argv[2] === 'status' ? Promise.resolve() : checkUpdate()).then(() => (process.argv[2] === 'status' ? statusMain() : process.argv[2] === 'markshopee' ? markShopeeMain() : process.argv[2] === 'republish' ? republishMain() : process.argv[2] === 'bsmifix' ? bsmiFixMain() : process.argv[2] === 'delist' ? delistMain() : process.argv[2] === 'reprice' ? repriceMain() : process.argv[2] === 'autotasks' ? autoTasksMain() : process.argv[2] === 'descfix' ? descFixMain() : process.argv[2] === 'catfix' ? catFixMain() : process.argv[2] === 'shopee' ? shopeeMain() : process.argv[2] === 'todo' ? todoMain()
+  : process.argv[2] === 'mkdirs' ? mkdirsMain()
   : process.argv[2] === 'photos' ? (process.argv.includes('--order') ? photosOrderMain() : photosMain())
   : process.argv[2] === 'all' ? allMain() : process.argv[2] === 'redo' ? redoMain() : process.argv[2] === 'drafts' ? draftsMain()
   : process.argv[2] === 'addphotos' ? addPhotosMain() : main())).then(() => flushAirtable()).then(() => closeAsk()).catch(async (e) => { await flushAirtable(); closeAsk(); console.error('❌ ' + (e.message || e)); process.exit(1); });

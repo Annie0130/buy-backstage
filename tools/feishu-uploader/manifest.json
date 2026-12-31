@@ -1,6 +1,6 @@
 {
- "version": "20261228-1642",
- "note": "簡化拍照順序清單、鏡頭改至少5張",
+ "version": "20261231-2041",
+ "note": "新增「📁 幫每件商品建資料夾」：照片放進序號資料夾就照資料夾分組",
  "files": [
   {
    "path": "NCC官方資料.txt",
@@ -20,12 +20,12 @@
   {
    "path": "panel.html",
    "url": "f03.html.txt",
-   "sha256": "ce85db7830972c9e6b246167a6233c8930cc9b03954925295365e2c19bbbfc12"
+   "sha256": "6610a0818637519063aa9b45c1c2e37f9f5a4cc391a90a5dbd92eff89c740142"
   },
   {
    "path": "panel.js",
    "url": "f04.js.txt",
-   "sha256": "4eb1cf01c5f6d891c6b6d50681b0e238ca2040045e810f6336dbd300156faa42"
+   "sha256": "2739d780dc317ee232b1e97a71ee5ef9a9e777599b5dd553ba82ecb2b142a561"
   },
   {
    "path": "shopee-minqty.js",
@@ -40,7 +40,7 @@
   {
    "path": "upload.js",
    "url": "f07.js.txt",
-   "sha256": "4c669d45185d337f43afe72f2655aba4572a91e59807358d2d2988fecf6e3c2d"
+   "sha256": "8f135dd364e7ae6212d7a819664a4cfd23b2de00da26430a0a10a7a9b417e789"
   },
   {
    "path": "使用說明.txt",

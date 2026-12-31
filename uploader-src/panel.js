@@ -28,6 +28,7 @@ const COMMANDS = {
   order: { label: '📷 拍照順序', args: ['upload.js', 'photos', '--order'] },
   all: { label: '🚀 一鍵上架', args: ['upload.js', 'all'] },
   group: { label: '🗂️ 只分組照片', args: ['upload.js', 'photos'] },
+  mkdirs: { label: '📁 建立照片資料夾', args: ['upload.js', 'mkdirs'] },
   addphotos: { label: '🖼️ 補照片', args: ['upload.js', 'addphotos'], serials: true },
   draft: { label: '📝 全部存草稿', args: ['upload.js', 'airtable', '--draft'] },
   drafts: { label: '📝 草稿補照片並發佈', args: ['upload.js', 'drafts'] },
