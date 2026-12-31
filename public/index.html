@@ -1068,7 +1068,7 @@ function renderRecords(records) {
     const cond = f['新舊程度'] || '—';
     const serial = f['序號'] || '—';
     const missingAcc = f['缺失配件'] || '—';
-    const accNote = f['配件備註'] || '—';
+    const accNote = stripNoFactoryHoodMark(f['配件備註'] || '') || '—';
     const holdInfo = f['保留報價'] || '—';
     const staff = f['經手人員'] || '—';
     const idNum = f['身分證字號'] || '—';
@@ -1315,7 +1315,7 @@ function sheetCellsFor(r) {
   const shutterField = [
     sheetWarranty(warranty, (f['快門數'] || '') + '\n' + (f['功能備註'] || '')),
     sheetShopWarranty(f),
-    sheetLensAcc(f['配件清單'] || '', isLens && !/遮光罩/.test(f['功能備註'] || '')),   // 功能備註自己寫了無遮光罩就不再加
+    sheetLensAcc(f['配件清單'] || '', isLens && !/遮光罩/.test(f['功能備註'] || ''), name, f['配件備註']),   // 功能備註自己寫了無遮光罩就不再加
     sheetShutter(f['快門數']),
     sheetDustNote(sheetShortFn(fnNote)),
   ].filter(Boolean).join('｜');
@@ -2206,16 +2206,68 @@ function sheetShortFn(t) {
   return String(t || '').replace(/[（(]\s*扣\s*NT?\$?[\d,]+\s*[)）]/gi, '')
     .replace(/[^、，,\n（(]+[（(]\s*([^()（）]+?)\s*[)）]/g, '$1').replace(/\s+(?=、|$)/g, '').trim();
 }
-// 標籤空間小：前後蓋、機身蓋、眼罩、熱靴蓋、防風罩這些小配件不印；「原廠電池」→「原電」、「原廠充電器」→「原充」；「（含扣環）」拿掉
+// 原廠包裝本來就沒附遮光罩的鏡頭。之後要加型號，只要往這份清單加一行。
+// 比對時不分大小寫、忽略空白和連字號，RF-S / RF S / RFS 視為同一種寫法。
+const LENS_NO_FACTORY_HOOD = [
+  'Canon RF-S 18-150mm F3.5-5.6 IS STM',
+  'Canon RF 24-105mm F4-7.1 IS STM',
+];
+// 單筆覆寫：沒有新欄位，把這段標記寫進既有的「配件備註」。印卡／標籤／畫面顯示時要拿掉，不能印出來。
+const NO_FACTORY_HOOD_MARK = '原廠未附遮光罩';
+function normalizeLensModel(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/rf[\s\-]*s/g, 'rfs')
+    .replace(/[\s\-]+/g, '');
+}
+function isListedNoFactoryHood(name) {
+  const n = normalizeLensModel(name);
+  if (!n) return false;
+  return LENS_NO_FACTORY_HOOD.some(model => {
+    const m = normalizeLensModel(model);
+    const bare = m.replace(/^(canon|sony|nikon|fujifilm|fuji|panasonic|lumix|olympus|sigma|tamron)/, '');
+    return n.includes(m) || (bare.length >= 10 && n.includes(bare));
+  });
+}
+function hasNoFactoryHoodMark(note) {
+  return String(note || '').includes(NO_FACTORY_HOOD_MARK);
+}
+function stripNoFactoryHoodMark(note) {
+  const raw = String(note || '');
+  if (!raw.includes(NO_FACTORY_HOOD_MARK)) return raw;
+  return raw
+    .replace(new RegExp('[\\s、，,;；]*' + NO_FACTORY_HOOD_MARK + '[\\s、，,;；]*', 'g'), '\n')
+    .replace(/\n{2,}/g, '\n')
+    .replace(/^\n+|\n+$/g, '')
+    .trim();
+}
+function withNoFactoryHoodMark(note, on) {
+  const raw = String(note || '');
+  if (on) {
+    if (hasNoFactoryHoodMark(raw)) return raw;
+    const base = raw.trim();
+    return base ? base + '\n' + NO_FACTORY_HOOD_MARK : NO_FACTORY_HOOD_MARK;
+  }
+  return stripNoFactoryHoodMark(raw);
+}
+// 鏡頭沒附遮光罩時，要不要印「無遮光罩」。清單內的型號、或這筆勾了原廠未附，都不印。
+function lensMissingHoodWarns(name, category, acc, accNote) {
+  const cardIsLens = /鏡頭/.test(category || '') || (!/相機/.test(category || '') && !/\+/.test(name || '') && /\d\s*mm/i.test(name || ''));
+  if (!cardIsLens || /遮光罩/.test(String(acc || ''))) return false;
+  if (isListedNoFactoryHood(name) || hasNoFactoryHoodMark(accNote)) return false;
+  return true;
+}
 // 鏡頭沒附遮光罩：配件後面加「無遮光罩」（其他配件缺了不寫，標籤才不會太長）
-function sheetLensAcc(acc, isLens) {
-  const a = sheetShortAcc(acc);
+function sheetLensAcc(acc, isLens, name, accNote) {
+  const a = sheetShortAcc(stripNoFactoryHoodMark(acc));
   if (!isLens || /遮光罩/.test(String(acc || ''))) return a;
+  if (isListedNoFactoryHood(name) || hasNoFactoryHoodMark(accNote) || hasNoFactoryHoodMark(acc)) return a;
   return a ? a + '、無遮光罩' : '無遮光罩';
 }
+// 標籤空間小：前後蓋、機身蓋、眼罩、熱靴蓋、防風罩這些小配件不印；「原廠電池」→「原電」、「原廠充電器」→「原充」；「（含扣環）」拿掉
 function sheetShortAcc(t) {
   const SKIP = /^(鏡頭)?(前蓋|後蓋)$|機身蓋|眼罩|熱靴|防風罩|扣環/;
-  return String(t || '').replace(/\s*[（(]含扣環[)）]/g, '').split(/[、，,\n]+/).map(x => x.trim()).filter(x => x && !SKIP.test(x))
+  return String(t || '').replace(/\s*[（(]含扣環[)）]/g, '').split(/[、，,\n]+/).map(x => x.trim()).filter(x => x && x !== NO_FACTORY_HOOD_MARK && !SKIP.test(x))
     .map(x => x.replace(/^原廠電池$/, '原電').replace(/^原廠充電器$/, '原充')).join('、');
 }
 function adjustCond(cond, fnNote) {
@@ -2878,6 +2930,14 @@ function renderCardForm() {
       客人寄賣（卡片標示「寄賣・不保固」）
     </label>
   </div>`;
+  // 單筆覆寫：勾了就不在卡片上印紅字「無遮光罩」（存檔時寫進配件備註的標記）
+  html += `<div style="grid-column:1/-1;background:#f8f4f4;border:1px solid #eadada;border-radius:8px;padding:8px 10px">
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700;color:#8b1c24;user-select:none">
+      <input type="checkbox" ${cardData.noHoodOverride ? 'checked' : ''} onchange="cardData.noHoodOverride=this.checked;renderCardPreview()" style="width:18px;height:18px;accent-color:#8b1c24">
+      原廠未附遮光罩（印卡不印無遮光罩）
+    </label>
+    ${isListedNoFactoryHood(cardData.name) ? '<div style="font-size:11px;color:#6b6b63;margin-top:4px">此型號在原廠未附遮光罩清單內，沒附遮光罩時本來就不會印「無遮光罩」。</div>' : ''}
+  </div>`;
 
   form.innerHTML = html;
 }
@@ -3114,7 +3174,16 @@ function buildCardHTML(d, accOverride) {
 </div>`;
 }
 
+function refreshCardNoHood() {
+  const rec = currentCardRecordId ? allRecords.find(r => r.id === currentCardRecordId) : null;
+  const accNote = withNoFactoryHoodMark(
+    rec ? rec.fields['配件備註'] : (cardData.accNote || ''),
+    !!cardData.noHoodOverride
+  );
+  cardData.noHood = lensMissingHoodWarns(cardData.name, cardData.category, cardData.acc, accNote);
+}
 function renderCardPreview() {
+  refreshCardNoHood();
   document.getElementById('card-preview-wrap').innerHTML = buildCardHTML(cardData);
 }
 
@@ -3158,6 +3227,9 @@ async function saveCardToAirtable() {
   const accExtra = (cardData.acc || '').trim();
   const accAll = [...checkedAlways, ...(accExtra ? [accExtra] : [])].join('、');
   fields['配件清單'] = accAll;
+  // 原廠未附遮光罩：勾了就把標記寫進配件備註，取消只拿掉標記、其他備註留著
+  { const recNow = allRecords.find(r => r.id === currentCardRecordId);
+    fields['配件備註'] = withNoFactoryHoodMark(recNow && recNow.fields['配件備註'], !!cardData.noHoodOverride); }
 
   const recBefore = allRecords.find(r => r.id === currentCardRecordId);
   const oldPriceC = Number(recBefore && recBefore.fields['售價']) || 0;
@@ -3309,11 +3381,11 @@ function recordToCardData(r) {
   const accDefects = accRaw.split(/[、,，\n]/).map(s => s.trim()).filter(s => s && ACC_DEFECT.test(s));
   const accFiltered = accRaw.split(/[、,，\n]/)
     .map(s => s.trim())
-    .filter(s => s && !ACC_DEFECT.test(s) && !ALWAYS_ACC.some(a => s.includes(a)))
+    .filter(s => s && !ACC_DEFECT.test(s) && !ALWAYS_ACC.some(a => s.includes(a)) && s !== NO_FACTORY_HOOD_MARK)
     .join('、');
   // 鏡頭本來應該有遮光罩但沒附：印卡時在「功能」那欄用紅字寫「無遮光罩」（配件勾選區不放）
-  const cardIsLens = /鏡頭/.test(f['品類'] || '') || (!/相機/.test(f['品類'] || '') && !/\+/.test(f['器材一'] || '') && /\d\s*mm/i.test(f['器材一'] || ''));
-  const noHood = cardIsLens && !/遮光罩/.test(accRaw);
+  // 原廠本來就沒附的型號、或這筆勾了「原廠未附遮光罩」，都不印。
+  const noHood = lensMissingHoodWarns(f['器材一'] || '', f['品類'] || '', accRaw, f['配件備註']);
 
   const mfgwRaw = f['原廠保固'] || '';
   let mfgwVal = '已過保';
@@ -3340,6 +3412,8 @@ function recordToCardData(r) {
       shopw:   f['店保'] || '半年保固(180天)',
       acc:     accFiltered,
       noHood:  noHood,
+      noHoodOverride: hasNoFactoryHoodMark(f['配件備註']),
+      accNote: stripNoFactoryHoodMark(f['配件備註'] || ''),
       fn:      fnCard,
       desc:    f['商品介紹'] || '',
       category: f['品類'] || '',
@@ -4289,6 +4363,13 @@ function openEdit(id){
       ${input}
     </div>`;
   }).join('');
+  const hoodOn = hasNoFactoryHoodMark(f['配件備註']);
+  container.innerHTML += `<div style="margin-bottom:12px">
+    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700;color:var(--black);user-select:none">
+      <input type="checkbox" id="edit-no-factory-hood" ${hoodOn ? 'checked' : ''} style="width:18px;height:18px">
+      原廠未附遮光罩（印卡不印無遮光罩）
+    </label>
+  </div>`;
   
   document.getElementById('edit-modal').style.display='flex';
 }
@@ -4343,6 +4424,9 @@ async function saveEdit(){
     }
     else fields[field.key] = val;
   });
+  { const recNow = allRecords.find(r => r.id === editingId);
+    const hoodBox = document.getElementById('edit-no-factory-hood');
+    if (hoodBox) fields['配件備註'] = withNoFactoryHoodMark(recNow && recNow.fields['配件備註'], hoodBox.checked); }
   
   try{
     var oldPriceE = Number((allRecords.find(r=>r.id===editingId)||{fields:{}}).fields['售價']) || 0;
