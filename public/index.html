@@ -4117,9 +4117,9 @@ function openPrintWindow(cardsHtml, title, win, notes, needConfirm) {
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 body{background:#fff;font-family:'PingFang TC','Noto Sans TC',sans-serif;padding:10mm;}
-.print-wrap{display:flex;flex-wrap:wrap;gap:1mm;}
+.print-wrap{display:flex;flex-wrap:wrap;gap:0;}  /* 卡跟卡之間不留空：一刀裁下去兩張都切好 */
 ${styles}
-.lcard{box-shadow:none!important;border:1px dashed #ccc;break-inside:avoid;}
+.lcard{box-shadow:none!important;border:1px dashed #ccc;break-inside:avoid;margin:0 -1px -1px 0;}  /* 相鄰的卡共用一條虛線（裁切線） */
 /* 同一排的卡：標題、規格、商品描述三段高度對齊（描述列一樣高，空白放在規格區下面） */
 /* 每張卡獨立：照自己的內容決定長短，旁邊配件多的卡不會把它拉長 */
 .print-wrap{align-items:flex-start;}
@@ -4127,7 +4127,7 @@ ${styles}
 html,body{background:#fff!important;}
 @media print{
   body{padding:0;}
-  .print-wrap{gap:1mm;}
+  .print-wrap{gap:0;}
   /* 每一頁上方都多留一點（加在頁邊，不是只有第一頁），避免印表機切到卡片上緣 */
   @page{size:A4 portrait;margin:10mm 5mm 2mm;}
   .no-print{display:none!important;}
